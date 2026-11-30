@@ -46,7 +46,7 @@ const S = 12                                             // samples per branch c
 
 // A branch is a bundle of twisting strands; strands thin out generation by generation.
 interface Seg    { level: number; pts: Float32Array; kids: number[]; len: number }
-interface Strand { level: number; pts: Float32Array }
+interface Strand { level: number; pts: Float32Array; bright: number }
 
 // Seeded PRNG so the tree is the same every visit.
 function mulberry32(seed: number) {
@@ -67,10 +67,14 @@ function basis(d: V3): [V3, V3] {
 // World is z-up: the tree rises from the origin, roots reach below it.
 function buildTree() {
   const rnd = mulberry32(11)
+  const bend = mulberry32(23)            // separate stream: bends don't change the tree's shape
   const segs: Seg[] = []
   const grow = (P: V3, din: V3, d: V3, len: number, level: number, maxLevel: number, spread: number, decay: number): number => {
     const Q = add(P, mul(d, len))
-    const c1 = add(P, mul(din, len * 0.45)), c2 = sub(Q, mul(d, len * 0.35))
+    // gentle, irregular bends so no branch is a clean arc
+    const [bu, bv] = basis(d)
+    const kink = (k: number) => add(mul(bu, (bend() - 0.5) * len * k), mul(bv, (bend() - 0.5) * len * k))
+    const c1 = add(add(P, mul(din, len * 0.45)), kink(0.28)), c2 = add(sub(Q, mul(d, len * 0.35)), kink(0.22))
     const pts = new Float32Array(S * 3)
     for (let s = 0; s < S; s++) {
       const t = s / (S - 1), u = 1 - t
@@ -102,35 +106,44 @@ function buildTree() {
     grow([0, 0, 0], down, d, 130, 1, 4, 0.6, 0.72)
   }
 
-  // twist each branch into a bundle of strands
+  // Twist each branch into a loose bundle of strands. Everything is uneven on
+  // purpose — spacing, thickness, twist, wobble, brightness — and the strands
+  // draw together where they meet a person, like fibres gathering into a knot.
+  const srnd = mulberry32(31)
   const strands: Strand[] = []
-  segs.forEach((sg, si) => {
+  segs.forEach(sg => {
     const p = sg.pts
     const n = Math.max(1, 6 - sg.level)
     const P: V3 = [p[0], p[1], p[2]], Q: V3 = [p[(S - 1) * 3], p[(S - 1) * 3 + 1], p[(S - 1) * 3 + 2]]
     const [u, v] = basis(norm(sub(Q, P)))
-    const br = n === 1 ? 0 : 15 * 0.8 ** sg.level
-    const twist = 2.2 + (si % 3) * 0.5
+    const br = n === 1 ? 0 : 13 * 0.8 ** sg.level
+    const dir = srnd() < 0.5 ? -1 : 1
     for (let k = 0; k < n; k++) {
+      const phase = (k / n) * Math.PI * 2 + (srnd() - 0.5) * 1.1
+      const twist = dir * (0.8 + srnd() * 1.6)
+      const rk = br * (0.55 + srnd() * 0.7)
+      const wob = srnd() * Math.PI * 2, wobA = 0.15 + srnd() * 0.35, wobF = 4 + srnd() * 5
       const pts = new Float32Array(S * 3)
       for (let s = 0; s < S; s++) {
         const t = s / (S - 1)
-        const th = (k / n) * Math.PI * 2 + t * twist + sg.level * 0.7
-        const r = br * (1 - t * 0.35)
+        const th = phase + t * twist
+        const r = rk * (0.25 + 0.75 * Math.sin(Math.PI * t) ** 0.8) * (1 + wobA * Math.sin(t * wobF + wob))
         for (let j = 0; j < 3; j++) pts[s * 3 + j] = p[s * 3 + j] + (u[j] * Math.cos(th) + v[j] * Math.sin(th)) * r
       }
-      strands.push({ level: sg.level, pts })
+      strands.push({ level: sg.level, pts, bright: n === 1 ? 0.8 + srnd() * 0.2 : 0.45 + srnd() * 0.55 })
     }
   })
   return { segs, crown, strands }
 }
 
-// ── Camera keyframes: foot of the trunk → spiral up through the branches →
-//    crest the canopy → glide out to the landing shot. ──────────────────────
+// ── Camera keyframes: wide establishing shot → in to the foot of the trunk →
+//    spiral up through the branches → crest the canopy → glide out to the
+//    landing shot. ──────────────────────────────────────────────────────────
 //              p     dist  camZ  lookZ  angle
 const KEYS = [
-  [0.00,  230,   20,  360,  0.0],
-  [0.26,  420,  380,  560,  1.3],
+  [0.00, 2250,  220,  420, -0.5],
+  [0.14,  950,  140,  480,  0.45],
+  [0.30,  420,  380,  560,  1.3],
   [0.50,  700,  930,  840,  2.5],
   [0.72,  980, 1520,  900,  3.4],
   [0.92, 1700,  900,  760,  4.3],
@@ -207,6 +220,7 @@ function TreeCanvas({ progress, isDark, focused, reduced }: {
     const pulses = Array.from({ length: 150 }, () => ({ seg: (rnd() * crown) | 0, t: rnd() }))
 
     let vw = 0, vh = 0, raf = 0, last = performance.now()
+    const born = performance.now()                       // the tree grows from a seed on load
     const mouse = { x: 0, y: 0, tx: 0, ty: 0 }
     const resize = () => {
       const dpr = Math.min(2, window.devicePixelRatio || 1)
@@ -227,6 +241,10 @@ function TreeCanvas({ progress, isDark, focused, reduced }: {
       mouse.x += (mouse.tx - mouse.x) * 0.05; mouse.y += (mouse.ty - mouse.y) * 0.05
 
       const L = dark ? 0 : clamp01((p - 0.86) / 0.08)       // dark exploration → light-theme landing
+      // growth on load: trunk first, then each generation unfurls (~3.6s)
+      const growT = reduced ? 1 : clamp01((now - born) / 3600)
+      const grownAt = (level: number) => (level / DEPTH) * 0.72   // start of a generation's growth
+      const GROW = 0.28
       const glowMode = L < 0.5
       const cx = vw / 2, cy = vh / 2
 
@@ -243,7 +261,7 @@ function TreeCanvas({ progress, isDark, focused, reduced }: {
         if (zc < 8) return null
         return [cx + (dx * R[0] + dy * R[1] + dz * R[2]) / zc * focal, cy - (dx * U[0] + dy * U[1] + dz * U[2]) / zc * focal, zc]
       }
-      const fogOf = (z: number) => clamp01(1 - z / 3400) ** 1.2 * clamp01((z - 10) / 50)
+      const fogOf = (z: number) => clamp01(1 - z / 4200) ** 1.1 * clamp01((z - 10) / 50)
 
       // ── background ──
       ctx.globalCompositeOperation = 'source-over'
@@ -284,31 +302,40 @@ function TreeCanvas({ progress, isDark, focused, reduced }: {
       // ── pool of light at the foot of the trunk ──
       const base = proj(0, 0, 0)
       if (base && glowMode) {
-        const sz = Math.min(900, focal * 520 / base[2])
-        ctx.globalAlpha = 0.55 * treeA
+        // starts as the seed the tree grows from, settles into a soft pool
+        const sz = Math.min(900, focal * (520 + (1 - growT) * 300) / base[2])
+        ctx.globalAlpha = (0.32 + (1 - growT) * 0.5) * treeA
         ctx.drawImage(glow, base[0] - sz / 2, base[1] - sz * 0.22, sz, sz * 0.44)
         ctx.globalAlpha = 1
       }
 
       // ── strands ──
       for (const st of strands) {
+        const grown = clamp01((growT - grownAt(st.level)) / GROW)
+        if (grown <= 0) continue
         const pts = st.pts
         const mid = proj(pts[18], pts[19], pts[20])
         const zMid = mid ? mid[2] : 80
         const fog = fogOf(zMid)
         if (fog <= 0.01) continue
+        const reach = grown * (S - 1), whole = Math.floor(reach), frac = reach - whole
         ctx.beginPath()
-        let pen = false
-        for (let s = 0; s < S; s++) {
+        let pen = false, px = 0, py = 0
+        for (let s = 0; s <= whole; s++) {
           const q = proj(pts[s * 3], pts[s * 3 + 1], pts[s * 3 + 2])
           if (!q) { pen = false; continue }
           if (pen) ctx.lineTo(q[0], q[1]); else { ctx.moveTo(q[0], q[1]); pen = true }
+          px = q[0]; py = q[1]
+        }
+        if (pen && whole < S - 1 && frac > 0) {            // the growing tip
+          const q = proj(pts[(whole + 1) * 3], pts[(whole + 1) * 3 + 1], pts[(whole + 1) * 3 + 2])
+          if (q) ctx.lineTo(lerp(px, q[0], frac), lerp(py, q[1], frac))
         }
         const col = mixRGB(LEVEL_RGB[st.level], INK_LIGHT, L)
-        const near = glowMode && zMid < 520                  // shadowBlur only on the few near strands
-        if (near) { ctx.shadowColor = rgba(col, 0.8); ctx.shadowBlur = Math.min(22, 5000 / zMid) }
-        ctx.strokeStyle = rgba(col, Math.min(1, fog * (glowMode ? 0.75 : 0.55) * treeA))
-        ctx.lineWidth = Math.min(6, Math.max(0.4, 2.2 * 0.84 ** st.level * focal / zMid))
+        const near = glowMode && zMid < 380                  // a touch of glow on the nearest strands only
+        if (near) { ctx.shadowColor = rgba(col, 0.55); ctx.shadowBlur = Math.min(10, 2500 / zMid) }
+        ctx.strokeStyle = rgba(col, Math.min(1, fog * (glowMode ? 0.62 : 0.55) * st.bright * treeA))
+        ctx.lineWidth = Math.min(3.5, Math.max(0.4, 1.8 * 0.84 ** st.level * focal / zMid))
         ctx.stroke()
         if (near) ctx.shadowBlur = 0
       }
@@ -320,20 +347,22 @@ function TreeCanvas({ progress, isDark, focused, reduced }: {
         const pts = sg.pts
         const q = proj(pts[(S - 1) * 3], pts[(S - 1) * 3 + 1], pts[(S - 1) * 3 + 2])
         if (!q) continue
-        const fog = fogOf(q[2]) * treeA
-        const core = Math.max(0.7, 6 * 0.84 ** sg.level * focal / q[2])
+        const fog = fogOf(q[2]) * treeA * clamp01((growT - grownAt(sg.level) - GROW * 0.85) / 0.05)
+        if (fog <= 0.01) continue
+        const core = Math.max(0.7, 4.5 * 0.84 ** sg.level * focal / q[2])
         if (glowMode) {
-          const sz = Math.min(110, core * 8)
+          const sz = Math.min(64, core * 5.5)
           ctx.globalAlpha = fog
           ctx.drawImage(glow, q[0] - sz / 2, q[1] - sz / 2, sz, sz)
           ctx.globalAlpha = 1
           ctx.fillStyle = rgba([255, 248, 236], fog)
         } else ctx.fillStyle = rgba(INK_LIGHT, fog * 0.75)
-        ctx.beginPath(); ctx.arc(q[0], q[1], Math.min(7, core), 0, Math.PI * 2); ctx.fill()
+        ctx.beginPath(); ctx.arc(q[0], q[1], Math.min(5, core), 0, Math.PI * 2); ctx.fill()
       }
 
-      // ── light climbing the tree ──
-      if (!reduced) {
+      // ── light climbing the tree (once it has grown) ──
+      if (!reduced && growT > 0.7) {
+        const flowA = clamp01((growT - 0.7) / 0.3)
         for (const pu of pulses) {
           const sg = segs[pu.seg]
           pu.t += dt * 0.45 * (foc ? 1.8 : 1) * 260 / sg.len
@@ -344,8 +373,8 @@ function TreeCanvas({ progress, isDark, focused, reduced }: {
           const ps = segs[pu.seg].pts, fs = pu.t * (S - 1), i = Math.min(S - 2, Math.floor(fs)), r = fs - i
           const q = proj(lerp(ps[i * 3], ps[i * 3 + 3], r), lerp(ps[i * 3 + 1], ps[i * 3 + 4], r), lerp(ps[i * 3 + 2], ps[i * 3 + 5], r))
           if (!q) continue
-          const fog = fogOf(q[2]) * treeA
-          const sz = Math.min(40, Math.max(2, 900 / q[2]))
+          const fog = fogOf(q[2]) * treeA * flowA * 0.85
+          const sz = Math.min(28, Math.max(2, 700 / q[2]))
           if (glowMode) { ctx.globalAlpha = fog; ctx.drawImage(glow, q[0] - sz / 2, q[1] - sz / 2, sz, sz); ctx.globalAlpha = 1 }
           else { ctx.fillStyle = rgba(INK_LIGHT, fog * 0.8); ctx.beginPath(); ctx.arc(q[0], q[1], Math.max(1, sz / 10), 0, Math.PI * 2); ctx.fill() }
         }
@@ -442,7 +471,9 @@ export default function Landing() {
 
   const landOp  = useTransform(progress, LAND, [0, 1])
   const landY   = useTransform(progress, LAND, [24, 0])
-  const cueHide = useTransform(progress, [0, 0.03], [1, 0])
+  const cueHide   = useTransform(progress, [0, 0.03], [1, 0])
+  const introHide = useTransform(progress, [0, 0.07], [1, 0])
+  const introY    = useTransform(progress, [0, 0.07], [0, -30])
   const rail    = useTransform(progress, [0, 1], [0, 1])
 
   const typed = useTypewriter(SUGGESTIONS, query.length === 0)
@@ -660,6 +691,20 @@ export default function Landing() {
             </div>
           </motion.div>
 
+          {/* ── entry title card: appears once the tree has grown, leaves on scroll ── */}
+          {!reduceMotion && (
+            <motion.div className="st-intro" style={{ opacity: introHide, y: introY }}>
+              <motion.div
+                initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 1.2, ease: EASE, delay: 2.4 }}
+              >
+                <p className="st-intro-eyebrow"><span /> A living family tree <span /></p>
+                <p className="st-intro-title">Ancestree</p>
+                <p className="st-intro-sub">Every family is a story that keeps growing. Scroll to explore yours.</p>
+              </motion.div>
+            </motion.div>
+          )}
+
           <motion.button className="st-cue" style={{ opacity: cueHide }} onClick={goToSearch} aria-label="Skip to search">
             <IconChevronDown size={22} strokeWidth={1.5} />
           </motion.button>
@@ -714,6 +759,14 @@ const CSS = `
 .st.is-reduced { height: 100vh; height: 100dvh; }
 .st-stage { position: sticky; top: 0; height: 100vh; height: 100dvh; }
 .st-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.st-intro { position: absolute; left: 0; right: 0; bottom: 11vh; z-index: 21; text-align: center; padding: 0 16px;
+  color: #EDE8E3; pointer-events: none; }
+.st-intro-eyebrow { display: inline-flex; align-items: center; gap: 12px; margin: 0 0 14px; font-size: 11.5px; font-weight: 600;
+  letter-spacing: .22em; text-transform: uppercase; color: #C9B48F; }
+.st-intro-eyebrow span { width: 26px; height: 1px; background: currentColor; opacity: .7; }
+.st-intro-title { margin: 0 0 14px; font-family: var(--serif); font-weight: 500; font-size: clamp(52px, 8.4vw, 112px);
+  line-height: .9; letter-spacing: -0.045em; text-shadow: 0 0 40px rgba(7,6,5,.9); }
+.st-intro-sub { margin: 0 auto; max-width: 40ch; font-size: clamp(14px, 1.5vw, 16px); line-height: 1.6; color: #A8998A; }
 .st-cue { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); background: none; border: none; cursor: pointer;
   color: rgba(237,232,227,.7); animation: st-bob 2s ease-in-out infinite; z-index: 21; }
 @keyframes st-bob { 50% { translate: 0 6px; } }
