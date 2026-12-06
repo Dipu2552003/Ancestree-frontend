@@ -47,8 +47,10 @@ interface GraphHUDProps {
   /** Replays the first-time onboarding tour (Help button). */
   onReplayTour?:     () => void
   onSelectPerson:    (personId: string) => boolean
-  /** Community mode only — opens the family admin list. */
+  /** Clicking the family badge (community: admin list; otherwise: tree switcher). */
   onFamilyClick?:    () => void
+  /** Tooltip for that click. */
+  familyClickHint?:  string
   /** Community logins only — gates community-specific controls (gotra toggle). */
   isCommunity?:      boolean
   /** Community owner/admin — reveals the top-left Admin entry. */
@@ -60,7 +62,7 @@ interface GraphHUDProps {
 export default function GraphHUD({
   familyName, memberCount, countMode, onCycleCount, unreadCount, isDark, isMobile, hudOffset,
   onToggleTheme, onToggleNotif, onToggleHistory, fullView, onToggleFullView,
-  onOpen3D, onReplayTour, onSelectPerson, onFamilyClick,
+  onOpen3D, onReplayTour, onSelectPerson, onFamilyClick, familyClickHint,
   isCommunity = false, isAdmin = false, onOpenAdmin,
 }: GraphHUDProps) {
   const t = getTheme(isDark)
@@ -89,7 +91,7 @@ export default function GraphHUD({
           flexDirection: isMobile ? 'row' : 'column',
           gap: 8, alignItems: isMobile ? 'center' : 'flex-start', maxWidth: '100%',
         }}>
-          <FamilyBadge familyName={familyName} memberCount={memberCount} countMode={countMode} onCycleCount={onCycleCount} isDark={isDark} compact={isMobile} onClick={onFamilyClick} />
+          <FamilyBadge familyName={familyName} memberCount={memberCount} countMode={countMode} onCycleCount={onCycleCount} isDark={isDark} compact={isMobile} onClick={onFamilyClick} clickHint={familyClickHint} />
           {/* Desktop only — on mobile the Admin entry lives in the hamburger menu,
               so we don't duplicate it beside the family badge. */}
           {isAdmin && onOpenAdmin && !isMobile && (

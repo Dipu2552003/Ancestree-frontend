@@ -41,9 +41,19 @@ interface GraphDataReturn {
   familyName: string
   sideMemberCount: number
   updateRawNode: (id: string, data: Partial<PersonData>) => void
+  /** Which tree is in view and whether the viewer may contribute (project trees). */
+  graphMeta: GraphMeta | null
 }
 
-export function useGraphData(perspectivePersonId?: string): GraphDataReturn {
+export interface GraphMeta {
+  familyId: string
+  familyKind: 'personal' | 'project'
+  canContribute: boolean
+}
+
+// familyId opens a whole tree at its root — a public project tree from the
+// "My trees" switcher. Otherwise the viewer's own tree (or a ?perspective=).
+export function useGraphData(perspectivePersonId?: string, familyId?: string): GraphDataReturn {
   const router = useRouter()
   const collapseInitialised = useRef(false)
   // Monotonic id for the in-flight fetch. Switching perspective (e.g. tapping
@@ -64,6 +74,7 @@ export function useGraphData(perspectivePersonId?: string): GraphDataReturn {
   // Persisted lineage-head name for the current perspective (from graph meta).
   // Null until the backfill runs → falls back to computeFamilyName below.
   const [serverFamilyName, setServerFamilyName] = useState<string | null>(null)
+  const [graphMeta, setGraphMeta] = useState<GraphMeta | null>(null)
 
   const [graphLoading, setGraphLoading] = useState(true)
   // Cold-start failure surfacing: `graphError` flips the canvas to a retry
@@ -86,7 +97,7 @@ export function useGraphData(perspectivePersonId?: string): GraphDataReturn {
     setGraphError(false)
     setGraphLoading(true)
     try {
-      const data = await api.graph.fetch(perspectivePersonId, ancestorDepth, descendantDepth)
+      const data = await api.graph.fetch(perspectivePersonId, ancestorDepth, descendantDepth, familyId)
       // A newer fetch (perspective switch) started while we were awaiting —
       // drop this stale response so it can't overwrite the current tree.
       if (myFetchId !== fetchIdRef.current) return
@@ -100,14 +111,30 @@ export function useGraphData(perspectivePersonId?: string): GraphDataReturn {
         hasMoreDescendants: data.meta.hasMoreDescendants,
       })
       setServerFamilyName(data.meta.familyHeadName ?? null)
+      setGraphMeta({
+        familyId:      data.meta.familyId,
+        familyKind:    data.meta.familyKind ?? 'personal',
+        canContribute: !!data.meta.canContribute,
+      })
       const rawE = data.edges.map(e => ({ ...e, type: 'sketchEdge' }))
 
       // Bake animation delays into rawNodes (once, uses only edge structure)
       const delays = bfsDelays(data.nodes, rawE)
-      const rawN = data.nodes.map((n: Node) => ({
-        ...n,
-        data: { ...(n.data as object), animDelay: delays.get(n.id) ?? 0, isPerspectiveView: !!perspectivePersonId },
-      }))
+      // In a project tree the anchor is the tree's root, not you — drop its
+      // "You" caption unless it really is your own claimed node.
+      const isProject = data.meta.familyKind === 'project'
+      const rawN = data.nodes.map((n: Node) => {
+        const d = n.data as { isSelf?: boolean; isViewerNode?: boolean }
+        return {
+          ...n,
+          data: {
+            ...(n.data as object),
+            animDelay: delays.get(n.id) ?? 0,
+            isPerspectiveView: !!perspectivePersonId || !!familyId,
+            ...(isProject && d.isSelf && !d.isViewerNode ? { relationshipToSelf: '' } : {}),
+          },
+        }
+      })
 
       // Initialise collapse state BEFORE setting raw nodes so that both
       // the Zustand store and the React state update in the same render batch.
@@ -133,7 +160,7 @@ export function useGraphData(perspectivePersonId?: string): GraphDataReturn {
       // it would hide the loader while the current fetch is still running.
       if (myFetchId === fetchIdRef.current) setGraphLoading(false)
     }
-  }, [perspectivePersonId, initCollapseState, ancestorDepth, descendantDepth, setDepthFlags])
+  }, [perspectivePersonId, familyId, initCollapseState, ancestorDepth, descendantDepth, setDepthFlags])
 
   // ── Derive collapse set from store ────────────────────────────────────────
   const collapsedSet = useMemo(() => new Set(collapsedUnitIds), [collapsedUnitIds])
@@ -264,7 +291,7 @@ export function useGraphData(perspectivePersonId?: string): GraphDataReturn {
   const bootedPerspective = useRef<string | false>(false) // false = never booted
   useEffect(() => {
     if (!getToken()) { router.replace('/login'); return }
-    const key = perspectivePersonId ?? ''
+    const key = `${perspectivePersonId ?? ''}|${familyId ?? ''}`
     if (bootedPerspective.current !== key) {
       bootedPerspective.current = key
       setGraphLoading(true)
@@ -273,7 +300,7 @@ export function useGraphData(perspectivePersonId?: string): GraphDataReturn {
       collapseInitialised.current = false
     }
     fetchGraph()
-  }, [fetchGraph, router, perspectivePersonId])
+  }, [fetchGraph, router, perspectivePersonId, familyId])
 
   // ── Stale-JWT recovery ────────────────────────────────────────────────────
   // After a merge the user's JWT still contains their old familyId, so the
@@ -330,5 +357,6 @@ export function useGraphData(perspectivePersonId?: string): GraphDataReturn {
     // total (rawNodes), which spans both sides + all married-in spouses.
     sideMemberCount: filteredNodes.length,
     updateRawNode,
+    graphMeta,
   }
 }

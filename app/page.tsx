@@ -20,11 +20,12 @@ import {
   motion, AnimatePresence, useReducedMotion, useScroll, useSpring, useTransform, useMotionValue,
   useMotionValueEvent, type MotionValue,
 } from 'framer-motion'
-import { IconSearch, IconArrowRight, IconBinaryTree2, IconSun, IconMoon, IconRefresh, IconChevronDown } from '@tabler/icons-react'
+import { IconSearch, IconArrowRight, IconBinaryTree2, IconSun, IconMoon, IconRefresh, IconChevronDown, IconCube3dSphere } from '@tabler/icons-react'
+import { publicFamilyGraphUrl, publicTreeGraphUrl } from '@/lib/familyGraph'
 import { useGraphStore } from '@/store/graphStore'
 import { useElapsedSeconds } from '@/hooks/useElapsedSeconds'
 import { api } from '@/lib/api'
-import type { SearchResult } from '@/lib/api'
+import type { SearchResult, FamilySearchResult } from '@/lib/api'
 import Link from 'next/link'
 
 const EASE = [0.22, 1, 0.36, 1] as const
@@ -446,6 +447,7 @@ export default function Landing() {
   const reduceMotion = !!useReducedMotion()
   const [query,   setQuery]   = useState('')
   const [results, setResults] = useState<SearchResult[]>([])
+  const [families, setFamilies] = useState<FamilySearchResult[]>([])
   const [loading, setLoading] = useState(false)
   const [focused, setFocused] = useState(false)
   const [touched, setTouched] = useState(false)
@@ -481,12 +483,17 @@ export default function Landing() {
   // Backend returns [] under 2 chars; a thrown error = backend unreachable.
   const runSearch = useCallback((raw: string) => {
     const trimmed = raw.trim()
-    if (trimmed.length < 2) { setResults([]); setLoading(false); setSearchError(false); return }
+    if (trimmed.length < 2) { setResults([]); setFamilies([]); setLoading(false); setSearchError(false); return }
     setLoading(true)
     setSearchError(false)
-    api.search.publicPersons(trimmed)
-      .then(({ results: r }) => { setResults(r); setActive(-1); setFailCount(0) })
-      .catch(() => { setResults([]); setSearchError(true); setFailCount(c => c + 1) })
+    // People and whole families in parallel. Family search failing on its own
+    // just hides that section — people search decides the error state.
+    Promise.all([
+      api.search.publicPersons(trimmed),
+      api.search.families(trimmed).catch(() => ({ results: [] as FamilySearchResult[] })),
+    ])
+      .then(([people, fams]) => { setResults(people.results); setFamilies(fams.results); setActive(-1); setFailCount(0) })
+      .catch(() => { setResults([]); setFamilies([]); setSearchError(true); setFailCount(c => c + 1) })
       .finally(() => setLoading(false))
   }, [])
 
@@ -526,16 +533,18 @@ export default function Landing() {
 
   const groups = groupByFamily(results)
   const flat   = groups.flatMap(([, items]) => items)
+  // Keyboard order = visual order: families first, then people.
+  const optionHrefs = [...families.map(f => `/t/${f.id}`), ...flat.map(p => `/p/${p.id}`)]
   const showResults = ready && focused && query.trim().length >= 2
 
   const onInputKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Escape') { setFocused(false); inputRef.current?.blur(); return }
-    if (!showResults || flat.length === 0) return
-    if (e.key === 'ArrowDown') { e.preventDefault(); setActive(i => (i + 1) % flat.length) }
-    if (e.key === 'ArrowUp')   { e.preventDefault(); setActive(i => (i <= 0 ? flat.length - 1 : i - 1)) }
+    if (!showResults || optionHrefs.length === 0) return
+    if (e.key === 'ArrowDown') { e.preventDefault(); setActive(i => (i + 1) % optionHrefs.length) }
+    if (e.key === 'ArrowUp')   { e.preventDefault(); setActive(i => (i <= 0 ? optionHrefs.length - 1 : i - 1)) }
     if (e.key === 'Enter') {
-      const pick = flat[active >= 0 ? active : 0]
-      if (pick) router.push(`/p/${pick.id}`)
+      const href = optionHrefs[active >= 0 ? active : 0]
+      if (href) router.push(href)
     }
   }
 
@@ -625,15 +634,53 @@ export default function Landing() {
                       initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }}
                       transition={{ duration: 0.25, ease: EASE, delay: reduceMotion ? 0 : 0.28 }}
                     >
-                      {flat.length > 0 ? (
-                        groups.map(([family, items]) => (
+                      {optionHrefs.length > 0 ? (<>
+                        {families.length > 0 && (
+                          <div className="lp-group" role="presentation">Families</div>
+                        )}
+                        {families.map(f => {
+                          optIndex++
+                          const i = optIndex
+                          return (
+                            <div
+                              key={f.id} id={`lp-opt-${i}`} role="option" aria-selected={i === active}
+                              className={`lp-opt${i === active ? ' is-active' : ''}`}
+                              onMouseEnter={() => setActive(i)}
+                              onClick={() => router.push(`/t/${f.id}`)}
+                            >
+                              <span className="lp-thumb lp-thumb-tree"><IconBinaryTree2 size={18} aria-hidden /></span>
+                              <span className="lp-opt-text">
+                                <span className="lp-opt-name">{f.name}</span>
+                                <span className="lp-opt-meta">
+                                  {f.kind === 'project' ? 'Public tree' : 'Family tree'} · {f.people} {f.people === 1 ? 'person' : 'people'}
+                                  {f.kind === 'project' && f.contributors > 0 ? ` · ${f.contributors} ${f.contributors === 1 ? 'contributor' : 'contributors'}` : ''}
+                                </span>
+                              </span>
+                              <a
+                                className="lp-opt-3d"
+                                href={publicTreeGraphUrl(f.id)}
+                                target="_blank" rel="noopener noreferrer"
+                                onClick={e => e.stopPropagation()}
+                                aria-label={`View the ${f.name} tree in 3D`}
+                                title="View this family tree in 3D"
+                              >
+                                <IconCube3dSphere size={14} aria-hidden /> 3D
+                              </a>
+                              <IconArrowRight size={15} className="lp-opt-arrow" aria-hidden />
+                            </div>
+                          )
+                        })}
+                        {groups.map(([family, items]) => (
                           <Fragment key={family}>
                             <div className="lp-group" role="presentation">{family}</div>
                             {items.map(r => {
                               optIndex++
                               const i = optIndex
                               return (
-                                <button
+                                // A div, not a button: it holds the separate 3D link
+                                // (no interactive content may nest inside a <button>).
+                                // Keyboard selection runs through the combobox input.
+                                <div
                                   key={r.id} id={`lp-opt-${i}`} role="option" aria-selected={i === active}
                                   className={`lp-opt${i === active ? ' is-active' : ''}`}
                                   onMouseEnter={() => setActive(i)}
@@ -649,13 +696,23 @@ export default function Landing() {
                                     <span className="lp-opt-name">{r.full_name}</span>
                                     <span className="lp-opt-meta">{metaLine(r) || 'Public tree'}</span>
                                   </span>
+                                  <a
+                                    className="lp-opt-3d"
+                                    href={publicFamilyGraphUrl(r.id)}
+                                    target="_blank" rel="noopener noreferrer"
+                                    onClick={e => e.stopPropagation()}
+                                    aria-label={`View ${r.full_name}'s family tree in 3D`}
+                                    title="View this family tree in 3D"
+                                  >
+                                    <IconCube3dSphere size={14} aria-hidden /> 3D
+                                  </a>
                                   <IconArrowRight size={15} className="lp-opt-arrow" aria-hidden />
-                                </button>
+                                </div>
                               )
                             })}
                           </Fragment>
-                        ))
-                      ) : loading ? (
+                        ))}
+                      </>) : loading ? (
                         <div className="lp-state">
                           <span className="lp-trace" aria-hidden><span /></span>
                           <p>Tracing roots…{seconds >= 5 && <span className="lp-secs"> {seconds}s — the archive is waking up</span>}</p>
@@ -812,9 +869,14 @@ const CSS = `
 .lp-thumb { width: 40px; height: 40px; flex-shrink: 0; border-radius: 50%; background: var(--lp-thumb); border: 1px solid var(--lp-rule);
   display: grid; place-items: center; font-family: var(--serif); font-size: 17px; color: var(--lp-accent); overflow: hidden; }
 .lp-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.lp-thumb-tree { border-radius: 12px; }
 .lp-opt-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .lp-opt-name { font-family: var(--serif); font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lp-opt-meta { font-size: 12.5px; color: var(--lp-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lp-opt-3d { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; padding: 5px 10px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; color: var(--lp-muted); text-decoration: none; border: 1px solid var(--lp-rule);
+  transition: color .15s, border-color .15s, background .15s; }
+.lp-opt-3d:hover, .lp-opt-3d:focus-visible { color: var(--lp-ink); border-color: var(--lp-ink); background: var(--lp-card); }
 .lp-opt-arrow { color: var(--lp-muted); opacity: 0; transform: translateX(-4px); transition: opacity .15s, transform .15s; }
 .lp-opt.is-active .lp-opt-arrow { opacity: 1; transform: none; }
 .lp-state { padding: 26px 18px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; }

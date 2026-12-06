@@ -24,6 +24,14 @@ export const search = {
     )
   },
 
+  /** Public, unauthenticated FAMILY search (landing page) — project trees first. */
+  families: (q: string) =>
+    req<{ results: import('./projects').FamilySearchResult[] }>(
+      `/api/search/families?q=${encodeURIComponent(q)}`,
+      {},
+      { timeoutMs: COLD_START_TIMEOUT_MS },
+    ),
+
   /** Public, unauthenticated search of public family trees (landing page). */
   publicPersons: (q: string) =>
     req<{ results: SearchResult[] }>(

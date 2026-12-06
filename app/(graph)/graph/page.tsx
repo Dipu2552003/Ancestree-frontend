@@ -41,6 +41,11 @@ import { useFitViewportOnLoad } from '@/hooks/useFitViewportOnLoad'
 import { getTheme } from '@/lib/theme'
 import { api, type MergeConflict } from '@/lib/api'
 import { getToken } from '@/lib/api/client'
+import { familyGraphUrl, publicTreeGraphUrl } from '@/lib/familyGraph'
+import ProjectBanner from '@/components/graph/project/ProjectBanner'
+import TreeSwitcher from '@/components/graph/project/TreeSwitcher'
+import NewTreeDialog from '@/components/graph/project/NewTreeDialog'
+import ManageTreePanel from '@/components/graph/project/ManageTreePanel'
 import { isGhostNodeId, realIdFromGhost } from '@/lib/graph/ghostNodes'
 import { checkDeletable } from '@/lib/graph/deleteRules'
 import { isDupDismissed, getCommunityId, getCommunitySlug } from '@/lib/storage'
@@ -96,6 +101,8 @@ function GraphInner() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const perspectiveId = searchParams.get('perspective') ?? undefined
+  // ?family=<id> opens a public project tree (from the "My trees" switcher).
+  const familyParam = searchParams.get('family') ?? undefined
   // The merge-review sidebar belongs ONLY to a review/explore entry — i.e. a
   // perspective opened from a notification ("View their tree", carries
   // ?viewMerge=) or a possible-match suggestion (?match=). A plain
@@ -169,7 +176,29 @@ function GraphInner() {
     familyName,
     sideMemberCount,
     updateRawNode,
-  } = useGraphData(perspectiveId)
+    graphMeta,
+  } = useGraphData(perspectiveId, familyParam)
+
+  // ── Public project trees ────────────────────────────────────────────────
+  // A project tree (families.kind = 'project') is shown with its own banner
+  // and its chosen name. Edits go through automatically: useGraphData tags
+  // writes with this family, and the backend lets contributors through.
+  const isProjectTree = graphMeta?.familyKind === 'project'
+  // Keyed by family id so a stale name never shows for a different tree.
+  const [projectCard, setProjectCard] = useState<{ id: string; name: string } | null>(null)
+  const projectFamilyId = isProjectTree ? graphMeta?.familyId ?? null : null
+  useEffect(() => {
+    if (!projectFamilyId) return
+    let active = true
+    api.projects.get(projectFamilyId)
+      .then(p => { if (active) setProjectCard({ id: p.id, name: p.name }) })
+      .catch(() => { /* fall back to the computed family name */ })
+    return () => { active = false }
+  }, [projectFamilyId])
+  const projectName = projectCard && projectCard.id === projectFamilyId ? projectCard.name : null
+  const [treeSwitcherOpen, setTreeSwitcherOpen] = useState(false)
+  const [newTreeOpen, setNewTreeOpen] = useState(false)
+  const [manageTreeOpen, setManageTreeOpen] = useState(false)
 
   // Total real people in the current family. rawNodes is the backend person set
   // before couple/ghost/load-more pseudo-nodes are injected.
@@ -234,9 +263,9 @@ function GraphInner() {
   const isExploration    = !!perspectiveId && isReviewEntry && !!s.pendingMatch
   // Browsing someone's tree via a plain ?perspective= (search / "View their
   // tree"), not a merge review — show the orientation banner + back button.
-  const showPerspectiveBanner = !!perspectiveId && !isExploration
+  const showPerspectiveBanner = !!perspectiveId && !isExploration && !isProjectTree
   const EXPLORE_BANNER_H = 46
-  const hudOffset        = isExploration || showPerspectiveBanner ? EXPLORE_BANNER_H : 0
+  const hudOffset        = isExploration || showPerspectiveBanner || isProjectTree ? EXPLORE_BANNER_H : 0
   const matchHighlightNode = useMemo(
     () => isExploration ? (nodes.find(n => asPersonData(n.data).isSelf) ?? null) : null,
     [nodes, isExploration],
@@ -298,7 +327,8 @@ function GraphInner() {
   const canvasReady = useFitViewportOnLoad({
     graphLoading,
     visibleNodesCount: visibleNodes.length,
-    perspectiveId,
+    // Re-fit on a perspective change AND on switching trees (?family=).
+    perspectiveId: perspectiveId ?? (familyParam ? `family:${familyParam}` : undefined),
   })
 
   // ── First-time onboarding tour ─────────────────────────────────────────────
@@ -517,15 +547,12 @@ function GraphInner() {
     return ns
   }, [explorationNodes, bulkIds, realIdOf, justAddedId])
 
-  // Open the 3D family-graph view (familygraph app, a separate Vite app on its
-  // own origin). localStorage can't be shared across origins, so we hand the
-  // session over in the URL hash — familygraph persists it and skips its login.
+  // Open the 3D family-graph view (separate app; session handed over in the hash).
   const onOpen3D = useCallback(() => {
-    const base = process.env.NEXT_PUBLIC_FAMILYGRAPH_URL ?? 'http://localhost:5174'
-    const token = getToken()
-    const url = token ? `${base}/#token=${encodeURIComponent(token)}` : base
+    // A project tree opens in the public 3D view; your own tree with your session.
+    const url = isProjectTree && graphMeta ? publicTreeGraphUrl(graphMeta.familyId) : familyGraphUrl(getToken())
     window.open(url, '_blank', 'noopener,noreferrer')
-  }, [])
+  }, [isProjectTree, graphMeta])
 
   const onHome = useCallback(() => {
     // Self may be a standalone node OR collapsed inside a couple card, where
@@ -716,7 +743,7 @@ function GraphInner() {
       />
 
       <GraphHUD
-        familyName={familyName}
+        familyName={isProjectTree ? projectName ?? familyName : familyName}
         memberCount={badgeCount}
         countMode={countMode}
         onCycleCount={cycleCount}
@@ -735,7 +762,44 @@ function GraphInner() {
         isCommunity={!!communityId}
         isAdmin={isAdmin}
         onOpenAdmin={() => router.push('/admin')}
+        // Community trees keep their own badge behaviour; everyone else gets "My trees".
+        onFamilyClick={communityId ? undefined : () => setTreeSwitcherOpen(v => !v)}
+        familyClickHint="Switch tree — your tree and the public trees you work on"
       />
+
+      {treeSwitcherOpen && (
+        <TreeSwitcher
+          isDark={isDark}
+          top={hudOffset + (isMobile ? 64 : 72)}
+          currentFamilyId={graphMeta?.familyId ?? null}
+          onClose={() => setTreeSwitcherOpen(false)}
+          onOpenTree={tree => {
+            setTreeSwitcherOpen(false)
+            router.push(tree.kind === 'project' ? `/graph?family=${tree.id}` : '/graph')
+          }}
+          onNewTree={() => { setTreeSwitcherOpen(false); setNewTreeOpen(true) }}
+        />
+      )}
+      {newTreeOpen && (
+        <NewTreeDialog
+          isDark={isDark}
+          onClose={() => setNewTreeOpen(false)}
+          onCreated={id => { setNewTreeOpen(false); router.push(`/graph?family=${id}`) }}
+        />
+      )}
+      {manageTreeOpen && graphMeta && (
+        <ManageTreePanel familyId={graphMeta.familyId} isDark={isDark} onClose={() => setManageTreeOpen(false)} />
+      )}
+
+      {isProjectTree && graphMeta && !isExploration && (
+        <ProjectBanner
+          familyId={graphMeta.familyId}
+          treeName={projectName ?? 'Public tree'}
+          isDark={isDark}
+          onBack={() => router.push('/graph')}
+          onManage={() => setManageTreeOpen(true)}
+        />
+      )}
 
       {showPerspectiveBanner && (
         <PerspectiveBanner

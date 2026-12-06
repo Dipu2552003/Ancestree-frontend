@@ -9,12 +9,13 @@ import { notifications } from './notifications'
 import { history }       from './history'
 import { community }     from './community'
 import { family }        from './family'
+import { projects }      from './projects'
 
 /** Aggregate API surface — preserves the original `api.<domain>.<call>()`
  *  shape so all existing call sites (`import { api } from '@/lib/api'`)
  *  keep working unchanged. */
 export const api = {
-  auth, graph, persons, invite, relationships, search, merges, notifications, history, community, family,
+  auth, graph, persons, invite, relationships, search, merges, notifications, history, community, family, projects,
 }
 
 // Token helpers + fetch wrapper + depth constants
@@ -32,4 +33,5 @@ export type {
 
 export type { HistoryOperation, UndoResult } from './history'
 export type { FamilyAdmin, FamilyAdminsResponse } from './family'
+export type { MyTree, PublicTree, FamilySearchResult, ContributionRequest, CreateTreeInput, ProjectRole, FamilyKind } from './projects'
 export type { CommunityMerge, CommunityInfo, CommunityMember, CommunityFamily, CommunityHealth, CommunityHome } from './community'

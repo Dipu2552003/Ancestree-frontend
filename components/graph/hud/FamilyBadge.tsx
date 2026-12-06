@@ -26,11 +26,13 @@ interface FamilyBadgeProps {
   /** Mobile: shrink padding and let the family name truncate so the badge fits
    *  the space left of the icon cluster (member count always stays visible). */
   compact?:    boolean
-  /** Community mode: clicking the badge opens the family's admin list. */
+  /** Clicking the badge — community: the family's admin list; otherwise the tree switcher. */
   onClick?:    () => void
+  /** Tooltip for the click action (defaults to the community wording). */
+  clickHint?:  string
 }
 
-export default function FamilyBadge({ familyName, memberCount, countMode, onCycleCount, isDark, compact = false, onClick }: FamilyBadgeProps) {
+export default function FamilyBadge({ familyName, memberCount, countMode, onCycleCount, isDark, compact = false, onClick, clickHint }: FamilyBadgeProps) {
   const t = getTheme(isDark)
   const meta = countMode ? COUNT_META[countMode] : null
 
@@ -41,7 +43,7 @@ export default function FamilyBadge({ familyName, memberCount, countMode, onCycl
       role={onClick ? 'button' : undefined}
       tabIndex={onClick ? 0 : undefined}
       onKeyDown={onClick ? (e => { if (e.key === 'Enter' || e.key === ' ') onClick() }) : undefined}
-      title={onClick ? `View ${familyName} admins` : undefined}
+      title={onClick ? (clickHint ?? `View ${familyName} admins`) : undefined}
       style={{
         display: 'flex', alignItems: 'center', gap: compact ? '6px' : '8px',
         padding: compact ? '6px 10px' : '7px 14px',
