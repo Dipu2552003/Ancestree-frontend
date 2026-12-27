@@ -1,13 +1,15 @@
 'use client'
 
 // Top strip shown while a public project tree is in view: its name, your role,
-// and the right next step — Manage (owner/maintainer), Request to contribute
-// (signed-in visitor), or a pending note. Replaces the perspective banner.
+// and the right next step — Manage, with how many contributions wait for review
+// (owner/maintainer), or Suggest a change / Request to contribute (visitor).
+// Replaces the perspective banner.
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { IconArrowLeft, IconBinaryTree2, IconSettings, IconUserPlus, IconClock } from '@tabler/icons-react'
+import { IconArrowLeft, IconBinaryTree2, IconSettings, IconUserPlus, IconClock, IconPencilPlus, IconEye } from '@tabler/icons-react'
 import { api, type ProjectRole } from '@/lib/api'
+import { useIsMobile } from '@/hooks/useIsMobile'
 
 interface Props {
   familyId: string
@@ -15,23 +17,28 @@ interface Props {
   isDark: boolean
   onBack: () => void
   onManage: () => void
+  onSuggest: () => void
+  /** Bump to re-read your role and the review count. */
+  refreshKey: number
 }
 
 const ROLE_LABEL: Record<ProjectRole, string> = { owner: 'Owner', maintainer: 'Maintainer', contributor: 'Contributor' }
 
-export default function ProjectBanner({ familyId, treeName, isDark, onBack, onManage }: Props) {
+export default function ProjectBanner({ familyId, treeName, isDark, onBack, onManage, onSuggest, refreshKey }: Props) {
+  const isMobile = useIsMobile()   // secondary actions shrink to icons on phones
   const [role, setRole] = useState<ProjectRole | null>(null)
   const [pending, setPending] = useState(false)
+  const [toReview, setToReview] = useState(0)
   const [loaded, setLoaded] = useState(false)
   const [requesting, setRequesting] = useState(false)
 
   useEffect(() => {
     let active = true
     api.projects.access(familyId)
-      .then(a => { if (active) { setRole(a.role); setPending(a.pendingRequest); setLoaded(true) } })
+      .then(a => { if (active) { setRole(a.role); setPending(a.pendingRequest); setToReview(a.toReview); setLoaded(true) } })
       .catch(() => { if (active) setLoaded(true) })
     return () => { active = false }
-  }, [familyId])
+  }, [familyId, refreshKey])
 
   const request = async () => {
     setRequesting(true)
@@ -71,18 +78,21 @@ export default function ProjectBanner({ familyId, treeName, isDark, onBack, onMa
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
         {loaded && isMaintainer && (
-          <button onClick={onManage} style={pill}><IconSettings size={13} /> Manage</button>
+          <button onClick={onManage} style={pill}><IconSettings size={13} /> {toReview > 0 ? `Review ${toReview}` : 'Manage'}</button>
+        )}
+        {loaded && !role && (
+          <button onClick={onSuggest} style={pill}><IconPencilPlus size={13} /> {isMobile ? 'Suggest' : 'Suggest a change'}</button>
         )}
         {loaded && !role && !pending && (
-          <button onClick={request} disabled={requesting} style={pill}>
-            <IconUserPlus size={13} /> {requesting ? 'Asking…' : 'Request to contribute'}
+          <button onClick={request} disabled={requesting} style={pill} aria-label="Request to contribute" title="Request to contribute">
+            <IconUserPlus size={13} /> {isMobile ? null : requesting ? 'Asking…' : 'Request to contribute'}
           </button>
         )}
         {loaded && !role && pending && (
-          <span style={{ ...pill, cursor: 'default' }}><IconClock size={13} /> Request pending</span>
+          <span style={{ ...pill, cursor: 'default' }} title="Request pending"><IconClock size={13} /> {isMobile ? null : 'Request pending'}</span>
         )}
-        <Link href={`/t/${familyId}`} style={pill} title="The read-only page anyone can visit">Public page</Link>
-        <button onClick={onBack} style={pill}><IconArrowLeft size={13} /> My tree</button>
+        <Link href={`/t/${familyId}`} style={pill} aria-label="Public page" title="The read-only page anyone can visit">{isMobile ? <IconEye size={13} /> : 'Public page'}</Link>
+        <button onClick={onBack} style={pill} aria-label="My tree"><IconArrowLeft size={13} /> {isMobile ? null : 'My tree'}</button>
       </div>
     </div>
   )

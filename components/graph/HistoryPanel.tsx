@@ -18,6 +18,8 @@ import { getTheme } from '@/lib/theme'
 import { SidePanel } from '@/components/ui'
 
 interface HistoryPanelProps {
+  /** Set while a public project tree is open; otherwise it's your own family. */
+  projectFamilyId?: string
   isDark:   boolean
   onClose:  () => void
   /** Called after a successful undo so the parent can refetch the graph. */
@@ -63,12 +65,12 @@ function timeAgo(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
-export default function HistoryPanel({ isDark, onClose, onUndone }: HistoryPanelProps) {
+export default function HistoryPanel({ projectFamilyId, isDark, onClose, onUndone }: HistoryPanelProps) {
   const t = getTheme(isDark)
-  const familyId = getFamilyId()
+  const familyId = projectFamilyId ?? getFamilyId()
 
   const [ops,        setOps]        = useState<HistoryOperation[]>([])
-  const [tab,        setTab]        = useState<HistoryTab>('merge')
+  const [tab,        setTab]        = useState<HistoryTab>(projectFamilyId ? 'structure' : 'merge')  // public trees never merge
   const [loading,    setLoading]    = useState(true)
   const [confirmId,  setConfirmId]  = useState<string | null>(null)
   const [undoingId,  setUndoingId]  = useState<string | null>(null)

@@ -1,33 +1,37 @@
 'use client'
 
-// Owner / maintainer panel for a public tree: approve or decline contribution
-// requests, remove contributors, copy the public link.
+// Owner / maintainer panel for a public tree: accept or decline suggested
+// changes and requests to contribute, remove contributors, copy the public link.
 
 import { useCallback, useEffect, useState } from 'react'
 import { IconCheck, IconX, IconCopy, IconUserMinus } from '@tabler/icons-react'
-import { api, type ContributionRequest, type PublicTree } from '@/lib/api'
+import { api, type ContributionRequest, type PublicTree, type Suggestion } from '@/lib/api'
 import { getTheme } from '@/lib/theme'
 import ProjectModal, { ghostButtonStyle, primaryButtonStyle } from './ProjectModal'
+import { suggestionLines, suggestionTitle } from './suggestionText'
 
 interface Props {
   familyId: string
   isDark: boolean
   onClose: () => void
+  /** An accepted suggestion changed the tree. */
+  onTreeChanged: () => void
 }
 
 const ROLE_LABEL = { owner: 'Owner', maintainer: 'Maintainer', contributor: 'Contributor' } as const
 
-export default function ManageTreePanel({ familyId, isDark, onClose }: Props) {
+export default function ManageTreePanel({ familyId, isDark, onClose, onTreeChanged }: Props) {
   const t = getTheme(isDark)
   const [tree, setTree] = useState<PublicTree | null>(null)
   const [requests, setRequests] = useState<ContributionRequest[]>([])
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
 
   const load = useCallback(() =>
-    Promise.all([api.projects.get(familyId), api.projects.requests(familyId)])
-      .then(([card, reqs]) => { setTree(card); setRequests(reqs.requests); setError('') })
+    Promise.all([api.projects.get(familyId), api.projects.requests(familyId), api.projects.suggestions(familyId)])
+      .then(([card, reqs, sug]) => { setTree(card); setRequests(reqs.requests); setSuggestions(sug.suggestions); setError('') })
       .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Couldn’t load this tree.')),
   [familyId])
 
@@ -37,6 +41,16 @@ export default function ManageTreePanel({ familyId, isDark, onClose }: Props) {
     setBusy(id)
     try { await api.projects.decide(familyId, id, approve); await load() }
     catch (err) { setError(err instanceof Error ? err.message : 'That didn’t work. Try again.') }
+    finally { setBusy(null) }
+  }
+
+  const decideSuggestion = async (id: string, accept: boolean) => {
+    setBusy(id)
+    try {
+      await api.projects.decideSuggestion(familyId, id, accept)
+      await load()
+      if (accept) onTreeChanged()
+    } catch (err) { setError(err instanceof Error ? err.message : 'That didn’t work. Try again.') }
     finally { setBusy(null) }
   }
 
@@ -58,8 +72,38 @@ export default function ManageTreePanel({ familyId, isDark, onClose }: Props) {
   const row: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 10, padding: '10px 0', borderTop: `1px solid ${t.borderNeutral}` }
 
   return (
-    <ProjectModal title={tree ? `Manage ${tree.name}` : 'Manage tree'} subtitle="Only people you approve can edit this tree. Everyone can view it." isDark={isDark} onClose={onClose} width={480}>
+    <ProjectModal title={tree ? `Manage ${tree.name}` : 'Manage tree'} subtitle="Anyone can view this tree and suggest changes. Only people you approve can edit it directly." isDark={isDark} onClose={onClose} width={480}>
       {error && <p role="alert" style={{ margin: '0 0 12px', fontSize: 13, color: '#DC2626' }}>{error}</p>}
+
+      <p style={section}>Suggested changes</p>
+      {suggestions.length === 0 ? (
+        <p style={{ margin: '0 0 18px', fontSize: 13.5, color: t.textMuted }}>No suggestions to review.</p>
+      ) : (
+        <div style={{ marginBottom: 18 }}>
+          {suggestions.map(s => (
+            <div key={s.id} style={{ ...row, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+              <div style={{ flex: '1 1 220px', minWidth: 0, fontSize: 13, overflowWrap: 'anywhere' }}>
+                <div style={{ fontSize: 14, fontWeight: 600 }}>{suggestionTitle(s)}</div>
+                {suggestionLines(s).map(l => (
+                  <div key={l.label} style={{ marginTop: 3 }}>
+                    <span style={{ color: t.textMuted }}>{l.label}: </span>
+                    {l.before !== undefined && <><s style={{ color: t.textMuted }}>{l.before}</s> → </>}
+                    <strong style={{ fontWeight: 600 }}>{l.after}</strong>
+                  </div>
+                ))}
+                {s.message && <div style={{ color: t.textMuted, marginTop: 4 }}>“{s.message}”</div>}
+                <div style={{ color: t.textMuted, marginTop: 4, fontSize: 12.5 }}>From {s.byName ?? 'someone'}</div>
+              </div>
+              <button onClick={() => decideSuggestion(s.id, false)} disabled={busy === s.id} style={ghostButtonStyle(isDark)}>
+                <IconX size={14} /> Decline
+              </button>
+              <button onClick={() => decideSuggestion(s.id, true)} disabled={busy === s.id} style={{ ...primaryButtonStyle(busy === s.id), padding: '8px 14px', fontSize: 13 }}>
+                <IconCheck size={14} /> Accept
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
 
       <p style={section}>Requests to contribute</p>
       {requests.length === 0 ? (

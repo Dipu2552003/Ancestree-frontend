@@ -26,7 +26,7 @@ import Navbar from '@/components/graph/Navbar'
 import TreeTimeline from '@/components/graph/TreeTimeline'
 import ExplorationBanner from '@/components/graph/ExplorationBanner'
 import PerspectiveBanner from '@/components/graph/PerspectiveBanner'
-import GraphHUD from '@/components/graph/GraphHUD'
+import GraphHUD, { HUD_ONE_ROW_MIN } from '@/components/graph/GraphHUD'
 import GraphOverlays from '@/components/graph/GraphOverlays'
 import GraphLoading from '@/components/graph/GraphLoading'
 import GraphError from '@/components/graph/GraphError'
@@ -46,6 +46,7 @@ import ProjectBanner from '@/components/graph/project/ProjectBanner'
 import TreeSwitcher from '@/components/graph/project/TreeSwitcher'
 import NewTreeDialog from '@/components/graph/project/NewTreeDialog'
 import ManageTreePanel from '@/components/graph/project/ManageTreePanel'
+import SuggestDialog, { type SuggestStart } from '@/components/graph/project/SuggestDialog'
 import { isGhostNodeId, realIdFromGhost } from '@/lib/graph/ghostNodes'
 import { checkDeletable } from '@/lib/graph/deleteRules'
 import { isDupDismissed, getCommunityId, getCommunitySlug } from '@/lib/storage'
@@ -199,6 +200,19 @@ function GraphInner() {
   const [treeSwitcherOpen, setTreeSwitcherOpen] = useState(false)
   const [newTreeOpen, setNewTreeOpen] = useState(false)
   const [manageTreeOpen, setManageTreeOpen] = useState(false)
+  // Someone who can't edit this public tree suggests changes instead: the same
+  // Add / Remove controls open the suggestion dialog, pre-filled.
+  const suggestOnly = isProjectTree && !graphMeta?.canContribute
+  const [suggestStart, setSuggestStart] = useState<SuggestStart | null>(null)
+  const [reviewRefresh, setReviewRefresh] = useState(0)
+  // ?review=1 (from a notification) and ?suggest=1 (from the public page) open
+  // the matching dialog; closing it drops the flag from the URL.
+  const reviewOpen  = manageTreeOpen || (isProjectTree && !suggestOnly && searchParams.get('review') === '1')
+  const suggestOpen = suggestStart ?? (suggestOnly && searchParams.get('suggest') === '1' ? {} : null)
+  const closeProjectDialog = () => {
+    setManageTreeOpen(false); setSuggestStart(null); setReviewRefresh(n => n + 1)
+    if (familyParam && (searchParams.get('review') || searchParams.get('suggest'))) router.replace(`/graph?family=${familyParam}`)
+  }
 
   // Total real people in the current family. rawNodes is the backend person set
   // before couple/ghost/load-more pseudo-nodes are injected.
@@ -532,6 +546,7 @@ function GraphInner() {
   // Node just created via the add-relation wizard — flagged briefly so it plays
   // the "just added" pop + pulse instead of us popping open the edit panel.
   const [justAddedId, setJustAddedId] = useState<string | null>(null)
+  const hudStacked = useIsMobile(HUD_ONE_ROW_MIN)
 
   // Paint the emerald bulk-selection ring onto whichever visible nodes are in the
   // set (built on top of the exploration-highlight layer), plus the transient
@@ -787,8 +802,18 @@ function GraphInner() {
           onCreated={id => { setNewTreeOpen(false); router.push(`/graph?family=${id}`) }}
         />
       )}
-      {manageTreeOpen && graphMeta && (
-        <ManageTreePanel familyId={graphMeta.familyId} isDark={isDark} onClose={() => setManageTreeOpen(false)} />
+      {reviewOpen && graphMeta && (
+        <ManageTreePanel familyId={graphMeta.familyId} isDark={isDark} onClose={closeProjectDialog} onTreeChanged={fetchGraph} />
+      )}
+      {suggestOpen && graphMeta && (
+        <SuggestDialog
+          familyId={graphMeta.familyId}
+          treeName={projectName ?? 'this tree'}
+          people={rawNodes.filter(n => !isGhostNodeId(n.id)).map(n => ({ id: n.id, data: asPersonData(n.data) }))}
+          start={suggestOpen}
+          isDark={isDark}
+          onClose={closeProjectDialog}
+        />
       )}
 
       {isProjectTree && graphMeta && !isExploration && (
@@ -798,6 +823,8 @@ function GraphInner() {
           isDark={isDark}
           onBack={() => router.push('/graph')}
           onManage={() => setManageTreeOpen(true)}
+          onSuggest={() => setSuggestStart({ personId: anchorRealId ?? undefined })}
+          refreshKey={reviewRefresh}
         />
       )}
 
@@ -833,8 +860,13 @@ function GraphInner() {
         panelMode={s.panelMode}
         canEditSelected={canEditSelected}
         onHome={onHome}
+        homeLabel={communityId ? 'Home' : isProjectTree || perspectiveId ? 'Re-centre' : 'Find me'}
         onDeselect={() => { s.setSelectedNodeId(null); s.setPanelMode('none'); s.setContextMenu(null) }}
         onStartWizard={action => {
+          if (suggestOnly) {
+            setSuggestStart({ personId: anchorRealId ?? undefined, kind: 'add', relation: action })
+            return
+          }
           // A married-in spouse's own parents/siblings (their mayka/sasural) are
           // NOT part of this tree — adding them here would spawn a floating,
           // unviewable node. Send the user into that person's own perspective,
@@ -864,7 +896,10 @@ function GraphInner() {
           }
           s.setWizardAction(action)
         }}
-        onDeleteSelected={() => onDeleteNode(s.selectedNodeId!)}
+        onDeleteSelected={async () => {
+          if (suggestOnly) setSuggestStart({ personId: anchorRealId ?? undefined, kind: 'remove' })
+          else await onDeleteNode(s.selectedNodeId!)
+        }}
         onEdit={() => s.setPanelMode(m => m === 'edit' ? 'none' : 'edit')}
         onView={() => s.setPanelMode(m => m === 'view' ? 'none' : 'view')}
         isMarriedWoman={isMarriedWoman}
@@ -877,12 +912,16 @@ function GraphInner() {
         onSelectAll={isAdmin && viewAnchorRawId ? () => onSelectBloodline(viewAnchorRawId) : undefined}
       />
 
-      <GraphOverlays isDark={isDark} {...overlays} />
+      <GraphOverlays
+        isDark={isDark} {...overlays}
+        history={overlays.history && { ...overlays.history, projectFamilyId: projectFamilyId ?? undefined }}
+      />
 
       {tourActive && canvasReady && (
         <OnboardingTour
           active
           isDark={isDark}
+          isCommunity={!!communityId}
           onStart={selectSelf}
           onFinish={finishTour}
         />
@@ -895,7 +934,7 @@ function GraphInner() {
         <div style={{
           // Desktop: sit clearly BELOW the centered search bar (top ~16 + hudOffset,
           // ~44px tall) so the two don't overlap/inline. Mobile: above the navbar.
-          position: 'fixed', top: isMobile ? 'auto' : `calc(env(safe-area-inset-top) + ${76 + hudOffset}px)`,
+          position: 'fixed', top: isMobile ? 'auto' : `calc(env(safe-area-inset-top) + ${(hudStacked ? 120 : 76) + hudOffset}px)`,
           bottom: isMobile ? 'calc(84px + env(safe-area-inset-bottom))' : 'auto',
           left: isMobile ? 12 : '50%', right: isMobile ? 12 : 'auto',
           transform: isMobile ? 'none' : 'translateX(-50%)', zIndex: 1200,

@@ -396,16 +396,18 @@ export function layoutEngine(
   }
   function unitHalfWidth(u: CoupleUnit): number { return unitWidth(u) / 2 }
 
-  function rightContour(u: CoupleUnit, modAcc: number, depth: number, contour: Map<number, number>) {
+  // Contours are keyed by row (u.gen), not by depth in the unit tree: the two
+  // differ when a child sits more than one row below its parent.
+  function rightContour(u: CoupleUnit, modAcc: number, contour: Map<number, number>) {
     const val = u.prelim + modAcc + unitWidth(u)
-    if (!contour.has(depth) || contour.get(depth)! < val) contour.set(depth, val)
-    for (const c of unitChildren.get(u) ?? []) rightContour(c, modAcc + u.mod, depth + 1, contour)
+    if (!contour.has(u.gen) || contour.get(u.gen)! < val) contour.set(u.gen, val)
+    for (const c of unitChildren.get(u) ?? []) rightContour(c, modAcc + u.mod, contour)
   }
 
-  function leftContour(u: CoupleUnit, modAcc: number, depth: number, contour: Map<number, number>) {
+  function leftContour(u: CoupleUnit, modAcc: number, contour: Map<number, number>) {
     const val = u.prelim + modAcc
-    if (!contour.has(depth) || contour.get(depth)! > val) contour.set(depth, val)
-    for (const c of unitChildren.get(u) ?? []) leftContour(c, modAcc + u.mod, depth + 1, contour)
+    if (!contour.has(u.gen) || contour.get(u.gen)! > val) contour.set(u.gen, val)
+    for (const c of unitChildren.get(u) ?? []) leftContour(c, modAcc + u.mod, contour)
   }
 
   function firstWalk(u: CoupleUnit) {
@@ -449,12 +451,12 @@ export function layoutEngine(
       const leftSib = siblings[i]
       const rc = new Map<number, number>()
       const lc = new Map<number, number>()
-      rightContour(leftSib, 0, 0, rc)
-      leftContour(u, 0, 0, lc)
+      rightContour(leftSib, 0, rc)
+      leftContour(u, 0, lc)
 
       let needed = 0
-      for (const [depth, lcVal] of lc) {
-        const rcVal = rc.get(depth)
+      for (const [row, lcVal] of lc) {
+        const rcVal = rc.get(row)
         if (rcVal !== undefined) needed = Math.max(needed, rcVal - lcVal + H_GAP)
       }
       totalShift = Math.max(totalShift, needed)

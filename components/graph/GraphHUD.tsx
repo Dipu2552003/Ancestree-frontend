@@ -17,14 +17,20 @@
 // HudSlot so every entry uses the same top/transition rules.
 
 import { useState, useEffect, useRef } from 'react'
+import Link from 'next/link'
 import { motion, AnimatePresence } from 'framer-motion'
-import { IconSun, IconMoon, IconBell, IconHistory, IconMenu2, IconX, IconCube3dSphere, IconArrowsMaximize, IconArrowsMinimize, IconShieldStar, IconHelp } from '@tabler/icons-react'
+import { IconSun, IconMoon, IconBell, IconHistory, IconMenu2, IconX, IconCube3dSphere, IconArrowsMaximize, IconArrowsMinimize, IconShieldStar, IconHelp, IconBinaryTree2 } from '@tabler/icons-react'
 import ProfileMenu from './ProfileMenu'
 import SearchBar from './SearchBar'
 import HudSlot from './hud/HudSlot'
 import FamilyBadge from './hud/FamilyBadge'
 import { IconButton } from '@/components/ui'
 import { getTheme } from '@/lib/theme'
+import { useIsMobile } from '@/hooks/useIsMobile'
+
+/** Below this width the centred search bar would run into the badge and the icon
+ *  row, so it moves to a line of its own. */
+export const HUD_ONE_ROW_MIN = 1240
 
 interface GraphHUDProps {
   familyName:        string
@@ -67,6 +73,7 @@ export default function GraphHUD({
 }: GraphHUDProps) {
   const t = getTheme(isDark)
   const iconSize = isMobile ? 'mobile' : 'desktop'
+  const stacked = useIsMobile(HUD_ONE_ROW_MIN)
 
   const [mobileOpen, setMobileOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -76,8 +83,16 @@ export default function GraphHUD({
     function onOutside(e: MouseEvent) {
       if (!menuRef.current?.contains(e.target as Node)) setMobileOpen(false)
     }
+    // The canvas swallows mousedown (it starts a pan), so listen for taps on it separately.
+    function onCanvas(e: PointerEvent) {
+      if ((e.target as Element).closest?.('.react-flow')) setMobileOpen(false)
+    }
     document.addEventListener('mousedown', onOutside)
-    return () => document.removeEventListener('mousedown', onOutside)
+    document.addEventListener('pointerdown', onCanvas, true)
+    return () => {
+      document.removeEventListener('mousedown', onOutside)
+      document.removeEventListener('pointerdown', onCanvas, true)
+    }
   }, [mobileOpen])
 
   return (
@@ -85,13 +100,38 @@ export default function GraphHUD({
       {/* Family badge — on mobile it takes the space left of the hamburger button.
           The Admin entry (owner/admin only) sits right beside it on both mobile
           and desktop (top-left), so the dashboard is always one tap away. */}
-      <HudSlot hudOffset={hudOffset} left="16px" right={isMobile ? '72px' : undefined}>
+      <HudSlot hudOffset={hudOffset} left="16px" right={isMobile ? (onReplayTour ? '124px' : '72px') : undefined}>
         <div style={{
           display: 'flex',
           flexDirection: isMobile ? 'row' : 'column',
-          gap: 8, alignItems: isMobile ? 'center' : 'flex-start', maxWidth: '100%',
+          gap: 8, alignItems: isMobile ? 'center' : 'flex-start',
+          // Desktop: stop short of the search bar (one row) or the icon row (stacked).
+          maxWidth: isMobile ? '100%' : stacked ? 'calc(100vw - 390px)' : 'calc(50vw - 242px)',
         }}>
+          <div style={{ display: 'flex', alignItems: 'stretch', gap: 8, maxWidth: '100%', minWidth: 0 }}>
+          {/* The way back to the landing page. Community members have their own
+              website to return to (the Home button), so it isn't shown to them. */}
+          {!isCommunity && (
+            <Link
+              href="/"
+              aria-label="Ancestree home page"
+              title="Ancestree home page"
+              style={{
+                display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7, flexShrink: 0,
+                minWidth: 40, minHeight: 40, boxSizing: 'border-box', padding: isMobile ? 0 : '0 13px',
+                borderRadius: 10, background: t.cardBg, border: `1.5px solid ${t.controlBorder}`,
+                boxShadow: isDark ? '0 2px 12px rgba(0,0,0,0.45)' : '0 2px 8px rgba(0,0,0,0.08)',
+                color: t.text, fontSize: 14, fontWeight: 700, textDecoration: 'none',
+              }}
+            >
+              <IconBinaryTree2 size={17} strokeWidth={2.2} aria-hidden />
+              {!isMobile && 'Ancestree'}
+            </Link>
+          )}
+          <div style={{ minWidth: 0 }}>
           <FamilyBadge familyName={familyName} memberCount={memberCount} countMode={countMode} onCycleCount={onCycleCount} isDark={isDark} compact={isMobile} onClick={onFamilyClick} clickHint={familyClickHint} />
+          </div>
+          </div>
           {/* Desktop only — on mobile the Admin entry lives in the hamburger menu,
               so we don't duplicate it beside the family badge. */}
           {isAdmin && onOpenAdmin && !isMobile && (
@@ -312,7 +352,7 @@ export default function GraphHUD({
       {/* Search bar — centered on desktop, full-width below top bar on mobile */}
       <HudSlot
         hudOffset={hudOffset}
-        topExtra={isMobile ? 52 : 0}
+        topExtra={stacked ? 52 : 0}
         centered={!isMobile}
         left={isMobile ? '16px' : undefined}
         width={isMobile ? 'calc(100% - 32px)' : '420px'}

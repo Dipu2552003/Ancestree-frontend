@@ -33,5 +33,5 @@ export type {
 
 export type { HistoryOperation, UndoResult } from './history'
 export type { FamilyAdmin, FamilyAdminsResponse } from './family'
-export type { MyTree, PublicTree, FamilySearchResult, ContributionRequest, CreateTreeInput, ProjectRole, FamilyKind } from './projects'
+export type { MyTree, PublicTree, FamilySearchResult, ContributionRequest, CreateTreeInput, Suggestion, SuggestionInput, SuggestionFields, SuggestionKind, SuggestionRelation, ProjectRole, FamilyKind, StoryMapData } from './projects'
 export type { CommunityMerge, CommunityInfo, CommunityMember, CommunityFamily, CommunityHealth, CommunityHome } from './community'

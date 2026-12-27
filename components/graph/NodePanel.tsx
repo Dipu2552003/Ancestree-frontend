@@ -26,7 +26,7 @@ import {
   ConnectionsList, AddRelationButton, ArrangeOrderCard, SaveButton, NodePanelHeader,
   IdentitySection, BirthDeathSection,
   ContactSection, CurrentLocationSection, NativeOriginSection, WorkEducationSection,
-  buildFormApi,
+  buildFormApi, yearProblem,
   initDraft, draftToPartialPersonData, draftToSavePayload, isDraftDirty, composeFullName,
   type SectionKey, type Draft, type SaveState, type ConnectionRow, type ArrangePerson,
 } from './nodeEditor'
@@ -187,6 +187,7 @@ export default function NodePanel({ node, onClose, onUpdate, onSave, rawEdges, r
       nameInputRef.current?.focus()
       return
     }
+    if (yearProblem(draft)) return   // the reason is shown beside the year
     setNameError('')
     setSaveState('saving')
     const payload = draftToSavePayload(draft)
@@ -230,11 +231,27 @@ export default function NodePanel({ node, onClose, onUpdate, onSave, rawEdges, r
   useEffect(() => {
     if (!canEditProfile || !isDirty || saveState === 'saving') return
     if (!composeFullName(draft)) return           // never autosave an empty name
+    if (yearProblem(draft)) return                // or a half-typed year
     const sig = JSON.stringify(draft)
     if (sig === savedSigRef.current) return        // already saved this exact draft
     const id = setTimeout(() => { savedSigRef.current = sig; handleSave() }, 900)
     return () => clearTimeout(id)
   }, [draft, isDirty, saveState, canEditProfile, handleSave])
+
+  // Closing the panel (or switching person) inside that 900ms used to drop the
+  // last edit. Keep a "save what's left" function current and run it on unmount.
+  // ponytail: a failure here only reaches the console — the panel that shows
+  // save errors is gone. Add a toast if that ever bites.
+  const flushRef = useRef<(() => void) | null>(null)
+  useEffect(() => {
+    const sig = JSON.stringify(draft)
+    const pending = canEditProfile && isDirty && deleteState !== 'deleting'
+      && !!composeFullName(draft) && !yearProblem(draft) && sig !== savedSigRef.current
+    flushRef.current = pending && onSave
+      ? () => { onSave(node.id, draftToSavePayload(draft)).then(commitDraft).catch(err => console.error('Could not save the last edit', err)) }
+      : null
+  })
+  useEffect(() => () => flushRef.current?.(), [])
 
   const handleDelete = useCallback(async () => {
     if (!onDelete) return

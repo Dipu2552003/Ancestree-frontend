@@ -3,8 +3,8 @@
 // owns the draft; this module owns the conversion to and from it.
 //
 // Full name is never edited directly: it is composed from first + middle +
-// last. Birth/death years are never edited directly: they derive from the
-// date fields (falling back to a stored year for legacy rows with no date).
+// last. Birth/death years come from the date fields; when only the year is
+// known (no date) it is typed on its own.
 
 import type { PersonData, SavePayload } from '@/types'
 import { str } from './helpers'
@@ -36,7 +36,7 @@ function toDateInputValue(v: string | undefined | null): string {
 }
 
 /** Year derived from a YYYY-MM-DD value; empty string when not derivable. */
-function yearFromDate(date: string): string {
+export function yearFromDate(date: string): string {
   const yr = parseInt(date.slice(0, 4))
   return date.length >= 4 && !isNaN(yr) && yr >= 1000 && yr <= 2099 ? String(yr) : ''
 }
@@ -55,7 +55,7 @@ export function initDraft(d: PersonData) {
     religion:          d.religion ?? '',
 
     birthDate:         toDateInputValue(d.birthDate),
-    // Hidden — derived from birthDate; retained for legacy rows that only have a year.
+    // Shown only while there is no full date (see BirthDeathSection).
     birthYear:         d.birthYear ? String(d.birthYear) : '',
     birthPlace:        d.birthPlace ?? '',
     isDeceased:        Boolean(d.isDeceased),
@@ -95,6 +95,18 @@ export type Draft = ReturnType<typeof initDraft>
 // Diff a draft against the original — used to drive the "Save changes" button.
 export function isDraftDirty(draft: Draft, orig: Draft): boolean {
   return (Object.keys(draft) as (keyof Draft)[]).some(k => draft[k] !== orig[k])
+}
+
+/** Why the typed years can't be saved yet, or '' when they're fine. Also set
+ *  mid-typing ("19"), which is what holds auto-save back until the year is whole. */
+export function yearProblem(d: Draft): string {
+  const now = new Date().getFullYear()
+  const bad = (y: string) => y !== '' && (!/^\d{4}$/.test(y) || +y < 1000 || +y > now)
+  const birth = effectiveYear(d.birthDate, d.birthYear)
+  const death = d.isDeceased ? effectiveYear(d.deathDate, d.deathYear) : ''
+  if (bad(birth) || bad(death)) return `Enter a 4-digit year up to ${now}`
+  if (birth && death && +death < +birth) return 'Death year is before birth year'
+  return ''
 }
 
 /** Effective birth year: from the date when present, else the stored year. */

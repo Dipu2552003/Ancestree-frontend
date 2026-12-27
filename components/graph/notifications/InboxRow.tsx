@@ -21,9 +21,11 @@ interface InboxRowProps {
   onMergeAccepted:(conflicts: MergeConflict[]) => void
   onMarkOne:      (id: string) => void
   onRequested:    (id: string) => void
+  /** Called when a row navigates to a tree, so the panel can get out of the way. */
+  onOpenTree:     () => void
 }
 
-export default function InboxRow({ n, isDark, onMergeAccepted, onMarkOne, onRequested }: InboxRowProps) {
+export default function InboxRow({ n, isDark, onMergeAccepted, onMarkOne, onRequested, onOpenTree }: InboxRowProps) {
   const t = getTheme(isDark)
   const router = useRouter()
 
@@ -34,6 +36,9 @@ export default function InboxRow({ n, isDark, onMergeAccepted, onMarkOne, onRequ
     family_name_changed:    '🌿',
     claim_suggestion:       '👋',
     possible_match_found:   '🔍',
+    contribution_received:  '✍️',
+    contribution_accepted:  '✅',
+    contribution_declined:  '❌',
   }
 
   const accentMap: Record<AppNotification['type'], string> = {
@@ -43,7 +48,12 @@ export default function InboxRow({ n, isDark, onMergeAccepted, onMarkOne, onRequ
     family_name_changed:    'transparent',
     claim_suggestion:       'rgba(99,102,241,0.06)',
     possible_match_found:   'rgb(var(--c-primary-rgb) / 0.04)',
+    contribution_received:  'rgb(var(--c-primary-rgb) / 0.06)',
+    contribution_accepted:  'rgba(34,197,94,0.06)',
+    contribution_declined:  'rgba(239,68,68,0.06)',
   }
+
+  const treeId = n.details && 'family_id' in n.details ? n.details.family_id : null
 
   return (
     <div
@@ -105,6 +115,23 @@ export default function InboxRow({ n, isDark, onMergeAccepted, onMarkOne, onRequ
               }}
             >
               <IconArrowRight size={12} /> View merged tree
+            </button>
+          )}
+          {treeId && (
+            <button
+              onClick={() => {
+                if (!n.is_read) onMarkOne(n.id)
+                onOpenTree()
+                router.push(`/graph?family=${treeId}${n.type === 'contribution_received' ? '&review=1' : ''}`)
+              }}
+              style={{
+                marginTop: '10px', height: '32px', width: '100%', borderRadius: '8px',
+                border: '1px solid rgb(var(--c-primary-rgb) / 0.3)', background: 'rgb(var(--c-primary-rgb) / 0.08)',
+                color: 'var(--c-primary)', fontSize: '11.5px', fontWeight: 600, fontFamily: 'inherit', cursor: 'pointer',
+                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px',
+              }}
+            >
+              <IconArrowRight size={12} /> {n.type === 'contribution_received' ? 'Review' : 'Open tree'}
             </button>
           )}
           {n.type === 'claim_suggestion' && n.related_person_id && (

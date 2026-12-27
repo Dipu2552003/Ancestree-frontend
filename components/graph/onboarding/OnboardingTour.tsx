@@ -65,18 +65,26 @@ const STEPS: Step[] = [
   },
 ]
 
+// Outside a community that button only re-centres, and the logo leads home.
+const FIND_ME_STEP: Step = {
+  selector: '[data-tour="nav-home"]', placement: 'top',
+  title: 'Find me',
+  body:  'Press Find me to bring the tree back to your own card. The Ancestree logo at the top left takes you to the home page.',
+}
+
 interface Rect { top: number; left: number; width: number; height: number }
 
 interface OnboardingTourProps {
   active:    boolean
   isDark:    boolean
+  isCommunity?: boolean
   /** Selects the viewer's own node so Add/Edit/Home are meaningful during the tour. */
   onStart?:  () => void
   /** Called when the user finishes or skips — persist completion + strip the URL flag. */
   onFinish:  () => void
 }
 
-export default function OnboardingTour({ active, isDark, onStart, onFinish }: OnboardingTourProps) {
+export default function OnboardingTour({ active, isDark, isCommunity = false, onStart, onFinish }: OnboardingTourProps) {
   const t = getTheme(isDark)
   const [step, setStep] = useState(0)
   const [rect, setRect] = useState<Rect | null>(null)
@@ -102,7 +110,8 @@ export default function OnboardingTour({ active, isDark, onStart, onFinish }: On
     onStart?.()
   }, [active, onStart])
 
-  const current = STEPS[step]
+  const base = STEPS[step]
+  const current = !isCommunity && base?.selector === FIND_ME_STEP.selector ? FIND_ME_STEP : base
 
   // Measure the current target. The tree recenters with a ~600ms animation on
   // start, and controls (Edit) can mount a frame late, so we re-measure a few

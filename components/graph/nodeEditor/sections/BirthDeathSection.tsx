@@ -1,11 +1,13 @@
 'use client'
 
-// Birth & Death block — native date pickers (the year is derived from the
-// date, never asked) plus an Alive / Deceased selector that reveals the
+// Birth & Death block — native date pickers, a plain year for when the exact
+// date isn't known, plus an Alive / Deceased selector that reveals the
 // death-side fields.
 
 import { motion, AnimatePresence } from 'framer-motion'
 import { SectionHeader } from '../'
+import { yearFromDate, yearProblem } from '../draft'
+import { isFieldHidden } from '@/lib/community/fieldConfig'
 import type { FormApi } from '../formApi'
 
 interface BirthDeathSectionProps {
@@ -18,7 +20,24 @@ const LIFE_STATES = [
 ] as const
 
 export default function BirthDeathSection({ form }: BirthDeathSectionProps) {
-  const { draft, setDraft, setFocused, isDark, t, labelStyle, inputStyle, field, row } = form
+  const { draft, setDraft, setFocused, isDark, t, labelStyle, inputStyle, field, row, fieldConfig } = form
+  const problem = yearProblem(draft)
+
+  // Only while there is no full date — with one, the year comes from it.
+  const yearOnly = (label: string, key: 'birthYear' | 'deathYear', date: string) =>
+    !date && !isFieldHidden(fieldConfig, key === 'birthYear' ? 'birth_year' : 'death_year') && (
+      <div>
+        <label htmlFor={`edit-${key}`} style={labelStyle}>{label}</label>
+        <input
+          id={`edit-${key}`}
+          inputMode="numeric" maxLength={4} placeholder="e.g. 1952"
+          value={draft[key]}
+          onChange={e => setDraft(p => ({ ...p, [key]: e.target.value.replace(/\D/g, '') }))}
+          onFocus={() => setFocused(key)} onBlur={() => setFocused(null)}
+          style={inputStyle(key)}
+        />
+      </div>
+    )
 
   return (
     <>
@@ -31,7 +50,7 @@ export default function BirthDeathSection({ form }: BirthDeathSectionProps) {
             <input
               type="date"
               value={draft.birthDate}
-              onChange={e => setDraft(p => ({ ...p, birthDate: e.target.value }))}
+              onChange={e => setDraft(p => ({ ...p, birthDate: e.target.value, birthYear: yearFromDate(e.target.value) || p.birthYear }))}
               onFocus={() => setFocused('birthDate')} onBlur={() => setFocused(null)}
               max={new Date().toISOString().slice(0, 10)}
               style={inputStyle('birthDate')}
@@ -39,6 +58,7 @@ export default function BirthDeathSection({ form }: BirthDeathSectionProps) {
           </div>,
           field('Birth place', 'birthPlace', 'City or village', { half: true }),
         )}
+        {yearOnly('Birth year, if the date isn’t known', 'birthYear', draft.birthDate)}
 
         <div>
           <label style={labelStyle}>Status</label>
@@ -79,7 +99,7 @@ export default function BirthDeathSection({ form }: BirthDeathSectionProps) {
                   <input
                     type="date"
                     value={draft.deathDate}
-                    onChange={e => setDraft(p => ({ ...p, deathDate: e.target.value }))}
+                    onChange={e => setDraft(p => ({ ...p, deathDate: e.target.value, deathYear: yearFromDate(e.target.value) || p.deathYear }))}
                     onFocus={() => setFocused('deathDate')} onBlur={() => setFocused(null)}
                     min={draft.birthDate || undefined}
                     max={new Date().toISOString().slice(0, 10)}
@@ -88,9 +108,11 @@ export default function BirthDeathSection({ form }: BirthDeathSectionProps) {
                 </div>,
                 field('Death place', 'deathPlace', 'City or village', { half: true }),
               )}
+              {yearOnly('Death year, if the date isn’t known', 'deathYear', draft.deathDate)}
             </motion.div>
           )}
         </AnimatePresence>
+        {problem && <p role="alert" style={{ margin: 0, fontSize: 12, color: '#EF4444' }}>{problem}</p>}
       </div>
     </>
   )

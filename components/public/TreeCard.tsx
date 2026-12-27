@@ -46,10 +46,11 @@ export default function TreeCard({ familyId, isDark, isMobile }: Props) {
 
   let action: React.ReactNode = null
   if (isProject) {
+    const suggest = <Link href={`/graph?family=${familyId}&suggest=1`} style={btn}><IconPencil size={15} /> Suggest a change</Link>
     if (!signedIn) action = <Link href={`/login?next=${encodeURIComponent(`/t/${familyId}`)}`} style={btn}><IconUserPlus size={15} /> Sign in to contribute</Link>
     else if (access?.role) action = <Link href={`/graph?family=${familyId}`} style={btn}><IconPencil size={15} /> Edit this tree</Link>
-    else if (access?.pendingRequest) action = <span style={note}><IconClock size={15} /> Your request is waiting for the owner</span>
-    else if (access) action = <button onClick={ask} disabled={asking} style={{ ...btn, opacity: asking ? 0.6 : 1 }}><IconUserPlus size={15} /> {asking ? 'Asking…' : 'Request to contribute'}</button>
+    else if (access?.pendingRequest) action = <>{suggest}<span style={note}><IconClock size={15} /> Your request is waiting for the owner</span></>
+    else if (access) action = <>{suggest}<button onClick={ask} disabled={asking} style={{ ...btn, color: 'var(--c-primary)', background: 'rgb(var(--c-primary-rgb) / 0.10)', opacity: asking ? 0.6 : 1 }}><IconUserPlus size={15} /> {asking ? 'Asking…' : 'Request to contribute'}</button></>
   }
 
   const shownContributors = tree.contributors.slice(0, 4).map(c => c.name ?? 'Someone')
@@ -76,7 +77,7 @@ export default function TreeCard({ familyId, isDark, isMobile }: Props) {
           Contributors: {shownContributors.join(', ')}{more > 0 ? ` and ${more} more` : ''}
         </p>
       )}
-      {action && <div style={{ marginTop: 14 }}>{action}</div>}
+      {action && <div style={{ marginTop: 14, display: 'flex', flexWrap: 'wrap', gap: 8 }}>{action}</div>}
       {error && <p role="alert" style={{ margin: '8px 0 0', fontSize: 13, color: '#DC2626' }}>{error}</p>}
     </div>
   )

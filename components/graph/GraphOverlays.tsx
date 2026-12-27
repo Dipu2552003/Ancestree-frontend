@@ -120,6 +120,7 @@ export interface NotifOverlay {
 }
 
 export interface HistoryOverlay {
+  projectFamilyId?: string
   onClose:  () => void
   onUndone: () => Promise<void> | void
 }
@@ -306,6 +307,7 @@ export default function GraphOverlays({
         {history && (
           <HistoryPanel
             key="history-panel"
+            projectFamilyId={history.projectFamilyId}
             isDark={isDark}
             onClose={history.onClose}
             onUndone={history.onUndone}

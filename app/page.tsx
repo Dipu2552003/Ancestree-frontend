@@ -14,7 +14,7 @@
 // ~520 branches as ~600 strands × 12 samples, ~380 dust motes, ~150 pulses.
 // Search queries PUBLIC family trees (no auth, name-only on the backend).
 
-import { useState, useEffect, useRef, useCallback, Fragment } from 'react'
+import { useState, useEffect, useRef, useCallback, useSyncExternalStore, Fragment } from 'react'
 import { useRouter } from '@/hooks/useAppRouter'
 import {
   motion, AnimatePresence, useReducedMotion, useScroll, useSpring, useTransform, useMotionValue,
@@ -24,7 +24,7 @@ import { IconSearch, IconArrowRight, IconBinaryTree2, IconSun, IconMoon, IconRef
 import { publicFamilyGraphUrl, publicTreeGraphUrl } from '@/lib/familyGraph'
 import { useGraphStore } from '@/store/graphStore'
 import { useElapsedSeconds } from '@/hooks/useElapsedSeconds'
-import { api } from '@/lib/api'
+import { api, getToken } from '@/lib/api'
 import type { SearchResult, FamilySearchResult } from '@/lib/api'
 import Link from 'next/link'
 
@@ -442,7 +442,14 @@ function useTypewriter(words: string[], active: boolean): string {
   return text
 }
 
+// Signing in or out in another tab updates this one too.
+const onSessionChange = (cb: () => void) => {
+  window.addEventListener('storage', cb)
+  return () => window.removeEventListener('storage', cb)
+}
+
 export default function Landing() {
+  const signedIn = useSyncExternalStore(onSessionChange, () => !!getToken(), () => false)
   const router = useRouter()
   const reduceMotion = !!useReducedMotion()
   const [query,   setQuery]   = useState('')
@@ -577,8 +584,12 @@ export default function Landing() {
             {isDark ? <IconSun size={16} /> : <IconMoon size={16} />}
           </button>
           <Link href="/community" className="lp-link lp-hide-sm">Communities</Link>
-          <Link href="/login" className="lp-link">Sign in</Link>
-          <Link href="/signup" className="lp-cta lp-cta-sm">Sign up</Link>
+          {signedIn ? (
+            <Link href="/graph" className="lp-cta lp-cta-sm">My tree</Link>
+          ) : (<>
+            <Link href="/login" className="lp-link">Sign in</Link>
+            <Link href="/signup" className="lp-cta lp-cta-sm">Sign up</Link>
+          </>)}
         </nav>
       </header>
 
@@ -743,7 +754,7 @@ export default function Landing() {
             </div>
 
             <div className="lp-actions" style={{ visibility: showResults ? 'hidden' : 'visible' }}>
-              <Link href="/signup" className="lp-cta">Start your tree <IconArrowRight size={16} /></Link>
+              <Link href={signedIn ? '/graph' : '/signup'} className="lp-cta">{signedIn ? 'Open my tree' : 'Start your tree'} <IconArrowRight size={16} /></Link>
               <Link href="/community" className="lp-textlink">Explore communities <IconArrowRight size={14} /></Link>
             </div>
           </motion.div>
@@ -773,8 +784,10 @@ export default function Landing() {
         <span>© {new Date().getFullYear()} Ancestree</span>
         <nav>
           <Link href="/community">Communities</Link>
-          <Link href="/login">Sign in</Link>
-          <Link href="/signup">Sign up</Link>
+          {signedIn ? <Link href="/graph">My tree</Link> : (<>
+            <Link href="/login">Sign in</Link>
+            <Link href="/signup">Sign up</Link>
+          </>)}
         </nav>
       </footer>
     </main>

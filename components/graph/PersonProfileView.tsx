@@ -147,7 +147,6 @@ export default function PersonProfileView({ node, fieldConfig, isPerspective = f
   const lifeRows = [
     born   && { label: 'Born',        value: born },
     isDeceased && passed && { label: 'Passed away', value: passed },
-    { label: 'Status', value: isDeceased ? 'Deceased' : 'Alive' },
   ].filter(Boolean) as { label: string; value: string }[]
 
   const workRows = [
@@ -182,7 +181,7 @@ export default function PersonProfileView({ node, fieldConfig, isPerspective = f
   const caption   = fullName.split(/\s+/)[0]
 
   const sections = [
-    { title: 'Life', rows: lifeRows },
+    lifeRows.length     > 0 && { title: 'Life',             rows: lifeRows },
     workRows.length     > 0 && { title: 'Work & Education', rows: workRows },
     identityRows.length > 0 && { title: 'Identity',         rows: identityRows },
     nativeRows.length   > 0 && { title: 'Native Place',     rows: nativeRows },
@@ -266,9 +265,14 @@ export default function PersonProfileView({ node, fieldConfig, isPerspective = f
                   {getInitials(fullName)}
                 </div>
               )}
-              {isDeceased && (
+              {isDeceased && (<>
                 <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.18)', mixBlendMode: 'multiply' }} />
-              )}
+                {/* Black dot = passed away. The white ring keeps it visible on dark photos. */}
+                <span role="img" aria-label="Deceased" title="Deceased" style={{
+                  position: 'absolute', top: 10, right: 10, width: 14, height: 14,
+                  borderRadius: '50%', background: '#000', border: '2px solid #fff', boxSizing: 'content-box',
+                }} />
+              </>)}
             </div>
             {/* caption strip */}
             <div

@@ -177,6 +177,7 @@ export default function NotificationPanel({
                   markNotificationRead(id)
                 }}
                 onRequested={handleRequested}
+                onOpenTree={onClose}
               />
             ))}
           </motion.div>

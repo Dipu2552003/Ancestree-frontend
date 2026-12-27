@@ -186,7 +186,10 @@ export default function LoginPage() {
     try {
       const { token } = await api.auth.login({ email: email.trim(), password })
       setToken(token)
-      router.push('/')
+      // Back to where they came from (?next=/t/<id>), else their own tree.
+      // Same-site paths only, so a crafted link can't send them elsewhere.
+      const next = new URLSearchParams(window.location.search).get('next')
+      router.push(next && /^\/(?![/\\])/.test(next) ? next : '/graph')
     } catch (err) {
       setLoading(false)
       const msg = (err as Error).message

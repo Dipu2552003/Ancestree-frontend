@@ -186,3 +186,6 @@ html[data-dark="1"] .nav-progress-bar { background: #C5B49D; box-shadow: 0 0 8px
   outline-offset: 4px;
   border-radius: 8px;
 }
+
+/* Public trees: tall photos keep the head in frame. */
+.public-tree .react-flow__node img { object-position: top; }

@@ -78,13 +78,15 @@ export interface AppNotification {
   id:                string
   user_id:           string
   type:              'merge_request_received' | 'merge_request_accepted' | 'merge_request_rejected' | 'family_name_changed' | 'claim_suggestion' | 'possible_match_found'
+                   | 'contribution_received' | 'contribution_accepted' | 'contribution_declined'
   merge_record_id:   string | null
   related_person_id: string | null
   message:           string
   is_read:           boolean
   created_at:        string
   merge_status:      'proposed' | 'confirmed' | 'rejected' | 'reversed' | null
-  details:           PossibleMatchNotificationDetails | null
+  /** Match details, or { family_id } for the contribution_* types. */
+  details:           PossibleMatchNotificationDetails | { family_id: string } | null
 }
 
 export interface SentMergeRequest {

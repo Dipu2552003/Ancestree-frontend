@@ -47,10 +47,16 @@ export default function ProfileMenu({ isDark, isMobile }: Props) {
     function onKey(e: KeyboardEvent) {
       if (e.key === 'Escape') setOpen(false)
     }
+    // The canvas swallows mousedown (it starts a pan), so listen for taps on it separately.
+    function onCanvas(e: PointerEvent) {
+      if ((e.target as Element).closest?.('.react-flow')) setOpen(false)
+    }
     document.addEventListener('mousedown', onPointer)
+    document.addEventListener('pointerdown', onCanvas, true)
     document.addEventListener('keydown', onKey)
     return () => {
       document.removeEventListener('mousedown', onPointer)
+      document.removeEventListener('pointerdown', onCanvas, true)
       document.removeEventListener('keydown', onKey)
     }
   }, [open])
@@ -113,10 +119,10 @@ export default function ProfileMenu({ isDark, isMobile }: Props) {
         {me ? initials : <IconUser size={17} />}
       </button>
 
-      <AnimatePresence>
-        {open && (() => {
-          const panel = (
-          <motion.div
+      {(() => {
+        const panel = (
+          <AnimatePresence>
+          {open && <motion.div
             ref={panelRef}
             // Keep taps inside the panel from reaching the document-level
             // outside-click handlers (this component's and the parent HUD's),
@@ -207,13 +213,14 @@ export default function ProfileMenu({ isDark, isMobile }: Props) {
                 onSuccess={() => setPane('menu')}
               />
             )}
-          </motion.div>
-          )
-          return isMobile && typeof document !== 'undefined'
-            ? createPortal(panel, document.body)
-            : panel
-        })()}
-      </AnimatePresence>
+          </motion.div>}
+          </AnimatePresence>
+        )
+        // The portal must wrap AnimatePresence: it ignores portals as children.
+        return isMobile && typeof document !== 'undefined'
+          ? createPortal(panel, document.body)
+          : panel
+      })()}
     </>
   )
 }

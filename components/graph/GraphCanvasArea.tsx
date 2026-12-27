@@ -6,8 +6,9 @@
 
 import type { MouseEvent } from 'react'
 import { motion } from 'framer-motion'
-import { Controls, MiniMap, type Node, type Edge, type NodeChange, type EdgeChange } from '@xyflow/react'
+import { Controls, type Node, type Edge, type NodeChange, type EdgeChange } from '@xyflow/react'
 import GraphCanvas from './GraphCanvas'
+import TreeMiniMap from './TreeMiniMap'
 import { getTheme } from '@/lib/theme'
 
 interface GraphCanvasAreaProps {
@@ -56,10 +57,7 @@ export default function GraphCanvasArea({
           boxShadow: isDark ? '0 2px 12px rgba(0,0,0,0.4)' : '0 2px 8px rgba(0,0,0,0.06)',
         }} />
         {!isMobile && (
-          <MiniMap
-            style={{ pointerEvents: 'all', background: t.mapBg, border: `1.5px solid ${t.controlBorder}`, borderRadius: '6px' }}
-            nodeColor={n => n.data?.isSelf ? 'var(--c-primary)' : n.data?.nodeState === 'claimed' ? '#22C55E' : isDark ? '#4A3F35' : 'var(--c-secondary)'}
-          />
+          <TreeMiniMap nodes={nodes} isDark={isDark} />
         )}
       </div>
     </>

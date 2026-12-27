@@ -7,7 +7,7 @@ import {
   IconHome2, IconPlus, IconX,
   IconArrowUp, IconArrowDown, IconHeart, IconTrash, IconLoader2,
   IconLogout, IconPencil, IconEye, IconUsers, IconHandClick,
-  IconChecklist, IconBinaryTree2,
+  IconChecklist, IconBinaryTree2, IconCurrentLocation,
 } from '@tabler/icons-react'
 import type { WomanView } from '@/lib/layouts/familySideFilter'
 import { getTheme } from '@/lib/theme'
@@ -37,6 +37,9 @@ interface NavbarProps {
    *  (claimed-by-someone-else) nodes are read-only, so the Edit button hides. */
   canEditSelected: boolean
   onHome: () => void
+  /** What that button is called. "Home" is kept for community members, whose
+   *  second press leaves for the community website; elsewhere it only re-centres. */
+  homeLabel?: string
   /** Clear the current node selection (from the selected-person chip's ✕). */
   onDeselect?: () => void
   onStartWizard: (action: RelAction) => void
@@ -77,7 +80,7 @@ export default function Navbar({
   familyName, timeline, selectedNodeId, selectedNodeName, selectedGender,
   canDeleteSelected, deleteDisabledReason, deleteChildrenNote, panelMode,
   canEditSelected,
-  onHome, onDeselect, onStartWizard, onDeleteSelected,
+  onHome, homeLabel = 'Home', onDeselect, onStartWizard, onDeleteSelected,
   onEdit,
   isMarriedWoman, womanView, onWomanViewChange, isDark,
   forceAddOpen,
@@ -519,8 +522,10 @@ export default function Navbar({
 
         {/* Home — the anchor action, always visible and accented so it's the
             obvious way back to your own node from anywhere in the tree. */}
-        <NavItem isDark={isDark} onClick={onHome} label="Home" dataTour="nav-home" compact={isMobile}>
-          <IconHome2 size={19} color="var(--c-primary)" strokeWidth={2.2} />
+        <NavItem isDark={isDark} onClick={onHome} label={homeLabel} dataTour="nav-home" compact={isMobile}>
+          {homeLabel === 'Home'
+            ? <IconHome2 size={19} color="var(--c-primary)" strokeWidth={2.2} />
+            : <IconCurrentLocation size={19} color="var(--c-primary)" strokeWidth={2.2} />}
         </NavItem>
 
         <Divider isDark={isDark} compact={isMobile} />
@@ -683,7 +688,7 @@ function NavItem({ children, onClick, label, isDark, dataTour, compact }: {
       {label && (
         <span style={{
           fontSize: '9.5px', color: isDark ? '#5A4A38' : '#B8956A',
-          letterSpacing: '0.04em', fontWeight: 500,
+          letterSpacing: '0.04em', fontWeight: 500, whiteSpace: 'nowrap',
         }}>
           {label}
         </span>

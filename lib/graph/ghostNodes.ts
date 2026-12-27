@@ -1,5 +1,6 @@
 import type { Node, Edge } from '@xyflow/react'
 import type { EdgeData, PersonData } from '@/types'
+import { computeGenerations } from '@/lib/layouts/computeGenerations'
 
 /**
  * Ghost-node injection — handles intra-family marriages (e.g. cousin marriage).
@@ -25,6 +26,9 @@ import type { EdgeData, PersonData } from '@/types'
  *
  * Naming: `${realPersonId}__ghost__${anchorId}` keeps every ghost unique even
  * when a person has multiple intra-family marriages.
+ *
+ * A second pass covers marriages across generations, where one person can't
+ * stand beside both spouses (see ghostAcrossGenerations).
  */
 
 export const GHOST_ID_SEP = '__ghost__'
@@ -143,8 +147,47 @@ export function injectGhostsForIntraFamilyMarriages(
     ghostsToCreate.set(ghosted, anchor)
   }
 
-  if (ghostsToCreate.size === 0) {
-    return { nodes, edges, ghosts: new Map() }
+  return ghostAcrossGenerations(applyGhosts(nodes, edges, ghostsToCreate))
+}
+
+/**
+ * Someone married into two generations (Dark's Hannah: wife of Egon and of his
+ * distant descendant Michael) can only stand on one row, which leaves the other
+ * marriage as a long line across the tree. Give them a ghost beside that spouse.
+ * Unlike the first pass this doesn't need both partners to have parents here.
+ */
+function ghostAcrossGenerations(base: InjectionResult): InjectionResult {
+  const rows = computeGenerations(base.nodes, base.edges)
+  const parented = new Set<string>()
+  for (const e of base.edges)
+    if ((e.data as unknown as EdgeData)?.relType === 'PARENT_OF') parented.add(e.target)
+
+  let result = base
+  for (const e of base.edges) {
+    if ((e.data as unknown as EdgeData)?.relType !== 'SPOUSE_OF') continue
+    if (!rows.has(e.source) || !rows.has(e.target) || rows.get(e.source) === rows.get(e.target)) continue
+    // The partner whose parents are shown stays put; the other is repeated.
+    // If that doesn't decide it, repeat whoever stands higher up.
+    const [a, b] = [e.source, e.target]
+    const ghosted = parented.has(a) !== parented.has(b)
+      ? (parented.has(a) ? b : a)
+      : (rows.get(a)! < rows.get(b)! ? a : b)
+    const next = applyGhosts(result.nodes, result.edges, new Map([[ghosted, ghosted === a ? b : a]]))
+    result = { ...next, ghosts: new Map([...result.ghosts, ...next.ghosts]) }
+  }
+  return result
+}
+
+/** Adds a ghost for each ghosted → anchor pair and moves that marriage onto it. */
+function applyGhosts(
+  nodes: Node[], edges: Edge[], ghostsToCreate: Map<string, string>,
+): InjectionResult {
+  if (ghostsToCreate.size === 0) return { nodes, edges, ghosts: new Map() }
+
+  const parentsOf = new Map<string, string[]>()
+  for (const e of edges) {
+    if ((e.data as unknown as EdgeData)?.relType !== 'PARENT_OF') continue
+    parentsOf.set(e.target, [...(parentsOf.get(e.target) ?? []), e.source])
   }
 
   // ── Identify "marriage children" for each ghost ─────────────────────────
@@ -173,7 +216,7 @@ export function injectGhostsForIntraFamilyMarriages(
     const original = nodeById.get(ghosted)
     if (!original) continue
     const ghostId = ghostIdOf(ghosted, anchor)
-    ghostMap.set(ghostId, ghosted)
+    ghostMap.set(ghostId, realIdFromGhost(ghosted))
     const origData = original.data as unknown as PersonData
     newNodes.push({
       ...original,
@@ -181,7 +224,7 @@ export function injectGhostsForIntraFamilyMarriages(
       data: {
         ...origData,
         isGhost:       true,
-        realPersonId:  ghosted,
+        realPersonId:  realIdFromGhost(ghosted),
         ghostAnchorId: anchor,
         // The ghost is never the perspective center, even if the real person is.
         isSelf:        false,
@@ -222,7 +265,7 @@ export function injectGhostsForIntraFamilyMarriages(
 
     newEdges.push({
       ...e,
-      id:     rewired ? `${e.id}__ghost` : e.id,
+      id:     rewired && !e.id.endsWith('__ghost') ? `${e.id}__ghost` : e.id,
       source: newSrc,
       target: newTgt,
     })
