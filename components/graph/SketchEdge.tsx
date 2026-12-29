@@ -91,6 +91,7 @@ export default function SketchEdge({
         fill="none"
         stroke={stroke}
         strokeWidth={1.5}
+        strokeDasharray={edgeData?.dashed ? '5 5' : undefined}
         strokeLinecap="round"
         strokeLinejoin="round"
         markerEnd={`url(#${markerId})`}

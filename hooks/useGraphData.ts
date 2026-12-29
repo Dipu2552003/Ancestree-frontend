@@ -14,6 +14,7 @@ import { layoutEngine } from '@/lib/layouts/layoutEngine'
 import { filterGraphBySide, type WomanView } from '@/lib/layouts/familySideFilter'
 import { computeNodeRoles, computeDefaultCollapsedUnits } from '@/lib/layouts/computeNodeRoles'
 import { bfsDelays, buildDisplayEdges, buildCollapseMap, remapEdgesForCollapse } from '@/lib/graph/edgeUtils'
+import { buildProjectDisplayEdges } from '@/lib/graph/projectEdges'
 import { computeFamilyName } from '@/lib/graph/computeFamilyName'
 import { injectGhostsForIntraFamilyMarriages } from '@/lib/graph/ghostNodes'
 import { injectUnknownParents } from '@/lib/graph/unknownParents'
@@ -275,8 +276,10 @@ export function useGraphData(perspectivePersonId?: string, familyId?: string): G
 
   // ── Build display edges ───────────────────────────────────────────────────
   const displayEdges = useMemo(
-    () => buildDisplayEdges(visibleNodes, remappedEdges),
-    [visibleNodes, remappedEdges],
+    () => graphMeta?.familyKind === 'project'
+      ? buildProjectDisplayEdges(visibleNodes, remappedEdges)
+      : buildDisplayEdges(visibleNodes, remappedEdges),
+    [visibleNodes, remappedEdges, graphMeta?.familyKind],
   )
 
   // ── Sync to React Flow internal state ────────────────────────────────────

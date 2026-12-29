@@ -32,6 +32,7 @@ import { useElapsedSeconds } from '@/hooks/useElapsedSeconds'
 import { getTheme } from '@/lib/theme'
 import { api, getToken, isColdStartError, type StoryMapData } from '@/lib/api'
 import { bfsDelays, buildDisplayEdges } from '@/lib/graph/edgeUtils'
+import { buildProjectDisplayEdges } from '@/lib/graph/projectEdges'
 import { computePersonRelations } from '@/lib/graph/personRelations'
 import { filterGraphBySide, type WomanView } from '@/lib/layouts/familySideFilter'
 import { injectGhostsForIntraFamilyMarriages, isGhostNodeId, realIdFromGhost } from '@/lib/graph/ghostNodes'
@@ -104,6 +105,7 @@ function PublicTreeInner({ personId: personIdProp, familyId, openOnTree }: Props
   // A married woman's tree has two sides; null = not chosen yet, use the default.
   const [chosenSide, setChosenSide] = useState<WomanView | null>(null)
   const [canvasReady, setCanvasReady] = useState(false)
+  const [isProject, setIsProject] = useState(false)
 
   // ── Fetch the public graph ────────────────────────────────────────────────
   const loadTree = useCallback(() => {
@@ -129,6 +131,7 @@ function PublicTreeInner({ personId: personIdProp, familyId, openOnTree }: Props
             ...(asPersonData(n.data).isSelf ? { relationshipToSelf: '' } : {}),
           },
         }))
+        setIsProject(data.meta.familyKind === 'project')
         setRawNodes(rawN)
         setRawEdges(rawE)
         if (familyId) setRootId(data.meta.perspectivePersonId ?? '')
@@ -183,8 +186,8 @@ function PublicTreeInner({ personId: personIdProp, familyId, openOnTree }: Props
     // Mirror useGraphData's default: a married woman's sasural view anchors on her spouse.
     const perspective = isMarriedWoman && side === 'sasural' ? 'spouse' : 'self'
     const laid = layoutEngine(gNodes, gEdges, perspective, new Set())
-    return { laidOutNodes: laid, displayEdges: buildDisplayEdges(laid, gEdges), isMarriedWoman }
-  }, [rawNodes, rawEdges, side])
+    return { laidOutNodes: laid, displayEdges: (isProject ? buildProjectDisplayEdges : buildDisplayEdges)(laid, gEdges), isMarriedWoman }
+  }, [rawNodes, rawEdges, side, isProject])
 
   // ── Fit the viewport once the tree is laid out ────────────────────────────
   useEffect(() => {

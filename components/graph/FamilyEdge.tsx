@@ -3,11 +3,14 @@
 import { motion } from 'framer-motion'
 import { type EdgeProps, useNodes } from '@xyflow/react'
 import { useGraphStore } from '@/store/graphStore'
-import type { EdgeData } from '@/types'
+import type { CoupleBar, EdgeData } from '@/types'
 import { getTheme } from '@/lib/theme'
 
 const NODE_W = 128
 const NODE_H = 158  // PHOTO_H (118) + STRIP_H (40)
+
+const HOP = 5
+const barDrop = (level: number) => 32 + Math.min(level, 3) * 6
 
 export default function FamilyEdge({ source, target, data }: EdgeProps) {
   const { isDark } = useGraphStore()
@@ -29,10 +32,38 @@ export default function FamilyEdge({ source, target, data }: EdgeProps) {
 
   let d = ''
 
+  // Public trees: a line that crosses another couple's bar hops over it, so the
+  // crossing can't be read as a join.
+  const spanOf = (b: CoupleBar) => {
+    const l = posOf(b.left), r = posOf(b.right)
+    if (!l || !r) return null
+    const out = b.level * 10
+    return { l, r, x1: l.x + NODE_W / 2 - out, x2: r.x + NODE_W / 2 + out, y: Math.max(l.y, r.y) + NODE_H + barDrop(b.level) }
+  }
+  const downTo = (x: number, fromY: number, toY: number) => {
+    const ys = (edgeData?.crosses ?? [])
+      .map(spanOf)
+      .filter(s => s !== null)
+      .filter(s => x > s.x1 && x < s.x2 && s.y - HOP > fromY && s.y + HOP < toY)
+      .map(s => s.y)
+      .sort((a, b) => a - b)
+    return ys.map(y => `V ${y - HOP} A ${HOP} ${HOP} 0 0 1 ${x} ${y + HOP} `).join('') + `V ${toY} `
+  }
+
   // ── Multi-spouse case: ONE wide common bar below ALL parents ───────────
   // Each parent drops a short vertical to a shared horizontal bar; a single
   // trunk descends from the bar's midpoint to the children spread.
-  if (members && members.length > 2) {
+  const bar = edgeData?.bar ? spanOf(edgeData.bar) : null
+  if (bar) {
+    const childTopY = Math.min(...children.map(c => c.topY))
+    const xs        = children.map(c => c.x)
+    const trunkX    = Math.min(bar.x2, Math.max(bar.x1, (Math.min(...xs) + Math.max(...xs)) / 2))
+    const junctionY = bar.y + (childTopY - bar.y) * 0.5
+    d += `M ${bar.x1} ${bar.l.y + NODE_H} V ${bar.y} H ${bar.x2} V ${bar.r.y + NODE_H} `
+    d += `M ${trunkX} ${bar.y} ${downTo(trunkX, bar.y, junctionY)}`
+    d += `M ${Math.min(trunkX, ...xs)} ${junctionY} H ${Math.max(trunkX, ...xs)} `
+    for (const c of children) d += `M ${c.x} ${junctionY} V ${c.topY} `
+  } else if (members && members.length > 2) {
     const memberPositions = members
       .map(id => posOf(id))
       .filter((p): p is { x: number; y: number } => !!p)
@@ -93,7 +124,7 @@ export default function FamilyEdge({ source, target, data }: EdgeProps) {
     const rightBusX     = Math.max(...children.map(c => c.x))
 
     d += `M ${leftInnerX} ${coupleLineY} H ${rightInnerX} `
-    d += `M ${midX} ${coupleLineY} V ${junctionY} `
+    d += `M ${midX} ${coupleLineY} ${downTo(midX, coupleLineY, junctionY)}`
 
     if (children.length === 1) {
       d += `L ${children[0].x} ${junctionY} V ${children[0].topY} `

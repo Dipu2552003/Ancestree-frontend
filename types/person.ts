@@ -173,6 +173,9 @@ export interface SavePayload {
 export type SpouseSubType =
   | 'married' | 'partner' | 'divorced' | 'widowed' | 'separated' | 'annulled' | 'unknown'
 
+/** Public trees: a couple with other cards between them, joined under the cards. */
+export interface CoupleBar { left: string; right: string; level: number }
+
 export interface EdgeData {
   relType: 'PARENT_OF' | 'SPOUSE_OF' | 'SIBLING_OF'
   /** SPOUSE_OF: status; PARENT_OF: biological/adopted/step; SIBLING_OF: full/half */
@@ -186,6 +189,10 @@ export interface EdgeData {
   /** Family-bracket member IDs (all parents in the couple group, left-to-right).
    *  When >2, the bracket renders a single horizontal bar under everyone. */
   members?: string[]
+  /** Public trees only (see projectEdges.ts). */
+  bar?: CoupleBar
+  crosses?: CoupleBar[]
+  dashed?: boolean
   /** Gotra of the source (parent/anchor) node — stamped by buildDisplayEdges.
    *  ponytail: currently unused (edge gotra-coloring was removed); kept because
    *  it's harmless and the stamping/gotraMap in edgeUtils would unwind with it. */
