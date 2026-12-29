@@ -14,6 +14,20 @@ export function clearToken() {
   if (typeof window !== 'undefined') localStorage.removeItem('at')
 }
 
+/** Where someone without a valid session belongs. A link to a public tree never
+ *  asks for a login: /graph?family=<id> opens its read-only page instead, and the
+ *  public pages stay put (null). */
+export function signedOutUrl(): string | null {
+  const { pathname, search } = window.location
+  if (/^\/[tp]\//.test(pathname)) return null
+  const params = new URLSearchParams(search)
+  const family = params.get('family')
+  if (pathname !== '/graph' || !family) return '/login'
+  // Suggesting and reviewing changes do need an account; come back here after.
+  if (params.get('suggest') || params.get('review')) return `/login?next=${encodeURIComponent(pathname + search)}`
+  return `/t/${encodeURIComponent(family)}`
+}
+
 // ── Acting family (cross-cluster admin writes) ────────────────────
 // The family whose tree is currently in view. Sent as X-Act-Family on every
 // request; the backend ignores it unless the requester is a community owner/admin
@@ -80,13 +94,14 @@ export async function req<T>(
   }
 
   // A 401 on a request we authenticated (token was sent) means the token is
-  // stale/expired — drop it and bounce to login instead of looping failed
+  // stale/expired — drop it and leave (see signedOutUrl) instead of looping failed
   // fetches. A 401 with no token is a normal auth failure (e.g. bad login),
   // so let it fall through to the thrown error below.
   if (res.status === 401 && t) {
     clearToken()
     if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
-      window.location.assign('/login')
+      const url = signedOutUrl()
+      if (url) window.location.assign(url)
     }
     throw new Error('Session expired')
   }

@@ -16,14 +16,14 @@ export default function TreeCard({ familyId, isDark, isMobile }: Props) {
   const t = getTheme(isDark)
   const [tree, setTree] = useState<PublicTree | null>(null)
   const [access, setAccess] = useState<{ role: ProjectRole | null; pendingRequest: boolean } | null>(null)
-  const [signedIn] = useState(() => !!getToken())
+  const [signedIn, setSignedIn] = useState(() => !!getToken())
   const [asking, setAsking] = useState(false)
   const [error, setError] = useState('')
 
   useEffect(() => {
     let active = true
     api.projects.get(familyId).then(p => { if (active) setTree(p) }).catch(() => {})
-    if (signedIn) api.projects.access(familyId).then(a => { if (active) setAccess(a) }).catch(() => {})
+    if (signedIn) api.projects.access(familyId).then(a => { if (active) setAccess(a) }).catch(() => { if (active) setSignedIn(!!getToken()) })   // session ran out
     return () => { active = false }
   }, [familyId, signedIn])
 

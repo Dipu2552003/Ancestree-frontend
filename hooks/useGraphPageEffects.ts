@@ -3,7 +3,7 @@
 // Side-effects for the /graph page — every effect that previously lived inline
 // on the page, except for the viewport-fit pair (handled by useFitViewportOnLoad).
 //
-//   • auth redirect             — kick unauthenticated visitors to /login
+//   • auth redirect             — unauthenticated visitors go to /login, or a public tree's own page
 //   • pendingMatch ingestion    — read sessionStorage on perspective change
 //   • notification fetch        — populate the bell badge on load
 //   • activeNode sync           — mirror selected/context-menu id into the store
@@ -16,6 +16,7 @@ import { useEffect, useRef } from 'react'
 import { useRouter } from '@/hooks/useAppRouter'
 import type { Node } from '@xyflow/react'
 import { api, getToken } from '@/lib/api'
+import { signedOutUrl } from '@/lib/api/client'
 import { useGraphStore } from '@/store/graphStore'
 import type { PersonData, PendingMatchData } from '@/types'
 import type { useGraphPageState } from './useGraphPageState'
@@ -47,7 +48,7 @@ export function useGraphPageEffects({
 
   // Redirect unauthenticated visitors away from the graph.
   useEffect(() => {
-    if (!getToken()) router.replace('/login')
+    if (!getToken()) router.replace(signedOutUrl() ?? '/login')
   }, [router])
 
   // Read exploration / review context stored by DuplicateFoundModal or

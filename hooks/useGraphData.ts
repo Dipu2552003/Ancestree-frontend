@@ -9,6 +9,7 @@ import {
 import type { Dispatch, SetStateAction } from 'react'
 import type { PersonData } from '@/types'
 import { api, getToken, setToken, setActFamily } from '@/lib/api'
+import { signedOutUrl } from '@/lib/api/client'
 import { layoutEngine } from '@/lib/layouts/layoutEngine'
 import { filterGraphBySide, type WomanView } from '@/lib/layouts/familySideFilter'
 import { computeNodeRoles, computeDefaultCollapsedUnits } from '@/lib/layouts/computeNodeRoles'
@@ -290,7 +291,7 @@ export function useGraphData(perspectivePersonId?: string, familyId?: string): G
   // manual expand/collapse state) stays put while the new rows stream in.
   const bootedPerspective = useRef<string | false>(false) // false = never booted
   useEffect(() => {
-    if (!getToken()) { router.replace('/login'); return }
+    if (!getToken()) { router.replace(signedOutUrl() ?? '/login'); return }
     const key = `${perspectivePersonId ?? ''}|${familyId ?? ''}`
     if (bootedPerspective.current !== key) {
       bootedPerspective.current = key
