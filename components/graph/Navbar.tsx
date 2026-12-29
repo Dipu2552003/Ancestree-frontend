@@ -362,7 +362,7 @@ export default function Navbar({
         )}
       </AnimatePresence>
 
-      {/* ── Mayka / Sasural toggle (married women only) ── */}
+      {/* ── Husband's side / Birth family toggle (married women only) ── */}
       {isMarriedWoman && (
         <motion.div
           initial={{ opacity: 0, y: 6, scale: 0.97 }}
@@ -385,30 +385,27 @@ export default function Navbar({
               <button
                 key={v}
                 onClick={() => onWomanViewChange(v)}
-                title={v === 'sasural' ? 'Sasural — husband\'s family side' : 'Mayka — birth / parents\' side'}
+                aria-pressed={active}
+                title={v === 'sasural' ? 'Show her husband’s family' : 'Show the family she was born into'}
                 style={{
-                  padding: '5px 16px',
+                  padding: '8px 16px',
                   borderRadius: '10px',
                   border: 'none',
                   cursor: 'pointer',
                   fontFamily: 'inherit',
-                  letterSpacing: '0.03em',
+                  fontSize: '12px',
+                  fontWeight: active ? 700 : 500,
+                  whiteSpace: 'nowrap',
                   background: active
                     ? (isDark ? 'rgb(var(--c-primary-rgb) / 0.18)' : 'rgb(var(--c-primary-rgb) / 0.10)')
                     : 'transparent',
                   color: active ? 'var(--c-primary)' : t.textMuted,
                   transition: 'background 0.15s, color 0.15s',
-                  display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1px',
                 }}
                 onMouseEnter={e => { if (!active) e.currentTarget.style.background = t.itemHoverBg }}
                 onMouseLeave={e => { if (!active) e.currentTarget.style.background = 'transparent' }}
               >
-                <span style={{ fontSize: '12px', fontWeight: active ? 700 : 500 }}>
-                  {v === 'sasural' ? 'Sasural' : 'Mayka'}
-                </span>
-                <span style={{ fontSize: '8.5px', letterSpacing: '0.04em', opacity: 0.65, fontWeight: 500 }}>
-                  {v === 'sasural' ? "husband's side" : 'birth side'}
-                </span>
+                {v === 'sasural' ? 'Husband’s side' : 'Birth family'}
               </button>
             )
           })}
