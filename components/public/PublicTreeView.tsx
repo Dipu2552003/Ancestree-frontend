@@ -18,10 +18,8 @@ import { ReactFlowProvider, useReactFlow, type Node, type Edge } from '@xyflow/r
 import TreeCard from './TreeCard'
 import './story/story.css'
 import StoryMap from './story/StoryMap'
-import StoryPhotos, { type NewPhoto } from './story/StoryPhotos'
-import { storyGraph } from '@/lib/story/storyMap'
 import { AnimatePresence, motion } from 'framer-motion'
-import { IconBinaryTree2, IconArrowRight, IconEye, IconLoader2, IconRefresh, IconCube3dSphere, IconArrowsMove, IconPhotoPlus, IconInfoCircle } from '@tabler/icons-react'
+import { IconBinaryTree2, IconArrowRight, IconEye, IconLoader2, IconRefresh, IconCube3dSphere, IconArrowsMove, IconInfoCircle } from '@tabler/icons-react'
 import { publicFamilyGraphUrl, publicTreeGraphUrl } from '@/lib/familyGraph'
 import DotField from '@/components/graph/DotField'
 import GraphCanvasArea from '@/components/graph/GraphCanvasArea'
@@ -75,8 +73,6 @@ function PublicTreeInner({ personId: personIdProp, familyId, openOnTree }: Props
   const [chosenView, setChosenView] = useState<View | null>(null)
   const [canArrange, setCanArrange] = useState(false)
   const [arranging, setArranging] = useState(false)
-  const [addingPhotos, setAddingPhotos] = useState(false)
-  const [mapVersion, setMapVersion] = useState(0)   // redraws the map when it was changed outside Arrange
   const [aboutOpen, setAboutOpen] = useState(false)
   // A story map is optional: it is offered only once the owner has made one.
   const hasMap = !!story?.cards.length
@@ -171,19 +167,6 @@ function PublicTreeInner({ personId: personIdProp, familyId, openOnTree }: Props
   // The map also shows people the family view can't place.
   const storyNodes = useMemo(() => [...rawNodes, ...(unlinked?.nodes ?? [])], [rawNodes, unlinked])
   const storyEdges = useMemo(() => [...rawEdges, ...(unlinked?.edges ?? [])], [rawEdges, unlinked])
-
-  const storyPeople = useMemo(() => storyGraph(storyNodes, storyEdges).people, [storyNodes, storyEdges])
-
-  // Show new photos straight away. A replaced photo keeps its address, so the
-  // browser would otherwise go on showing the old one for a few minutes.
-  const showPhotos = (photos: Map<string, NewPhoto>) => {
-    const update = (nodes: Node[]) => nodes.map(n => {
-      const p = photos.get(n.id)
-      return p ? { ...n, data: { ...n.data, photoUrl: p.photo, photoThumbnailUrl: p.thumb } } : n
-    })
-    setRawNodes(update)
-    setStory(s => s && { ...s, unlinked: { ...s.unlinked, nodes: update(s.unlinked.nodes) } })
-  }
 
   // ── Layout pipeline (pure) ────────────────────────────────────────────────
   // "View her family tree" means the family she was born into, when it's known.
@@ -346,7 +329,6 @@ function PublicTreeInner({ personId: personIdProp, familyId, openOnTree }: Props
     <div className="app-viewport public-tree" style={{ position: 'relative', overflow: 'hidden', background: t.pageBg, transition: 'background 0.4s' }}>
       {showStory && familyId ? (
         <StoryMap
-          key={mapVersion}
           familyId={familyId} nodes={storyNodes} edges={storyEdges} saved={story!}
           arranging={arranging} isMobile={isMobile}
           onOpenPerson={selectNode}
@@ -461,14 +443,6 @@ function PublicTreeInner({ personId: personIdProp, familyId, openOnTree }: Props
               <IconArrowsMove size={16} /> Arrange
             </button>
           )}
-          {canArrange && (
-            <button type="button" onClick={() => { setMenu(null); setAboutOpen(false); setAddingPhotos(true) }} style={{
-              pointerEvents: 'auto', display: 'inline-flex', alignItems: 'center', gap: 7, cursor: 'pointer', fontFamily: 'inherit',
-              fontSize: 13, fontWeight: 700, padding: '0 14px', minHeight: 40, borderRadius: 14, color: t.text, background: t.controlBg, border: `1.5px solid ${t.controlBorder}`,
-            }}>
-              <IconPhotoPlus size={16} /> Add photos
-            </button>
-          )}
         </div>
       )}
       {showStory && !profileNode && !arranging && (
@@ -483,15 +457,6 @@ function PublicTreeInner({ personId: personIdProp, familyId, openOnTree }: Props
 
       {treeMode && !profileNode && familyId && (!showStory || (aboutOpen && !arranging)) && (
         <TreeCard familyId={familyId} isDark={isDark} isMobile={isMobile} />
-      )}
-
-      {addingPhotos && familyId && story && (
-        <StoryPhotos
-          familyId={familyId} people={storyPeople} map={story}
-          onUploaded={showPhotos}
-          onMapSaved={saved => { setStory(s => s && { ...s, ...saved }); setMapVersion(v => v + 1) }}
-          onClose={() => setAddingPhotos(false)}
-        />
       )}
 
       {menu && menuRealId && menuPerson && (

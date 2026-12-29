@@ -139,13 +139,6 @@ export const projects = {
 
   removeStory: (familyId: string) => req<{ removed: true }>(`/api/projects/${enc(familyId)}/story`, { method: 'DELETE' }),
 
-  /** Set someone's photo. Names the tree, so it can never land in another one. */
-  setPhoto: (familyId: string, personId: string, { photo, thumb }: { photo: string; thumb: string }) =>
-    req<unknown>(`/api/persons/${enc(personId)}`, {
-      method: 'PATCH', headers: { 'X-Act-Family': familyId },
-      body: JSON.stringify({ photo_url: photo, photo_thumbnail_url: thumb }),
-    }),
-
   access: (familyId: string) =>
     req<{ role: ProjectRole | null; pendingRequest: boolean; toReview: number }>(`/api/projects/${enc(familyId)}/access`),
 
