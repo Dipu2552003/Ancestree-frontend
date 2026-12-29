@@ -217,17 +217,21 @@ export interface StoryLine {
 const halfW = CARD_W / 2, halfH = CARD_H / 2
 const dist = (a: StoryCard, x: number, y: number) => Math.hypot(a.x - x, a.y - y)
 
-/** One line per family, between whichever cards of those people sit closest together. */
+/**
+ * One line per family, between whichever cards of those people sit closest
+ * together. A family placed on the map more than once gets a line for each copy.
+ */
 export function storyLines(cards: StoryCard[], families: StoryFamily[]): StoryLine[] {
-  const cardsOf = new Map<string, StoryCard[]>()
-  for (const c of cards) cardsOf.set(c.personId, [...(cardsOf.get(c.personId) ?? []), c])
+  const everyCard = new Map<string, StoryCard[]>()
+  for (const c of cards) everyCard.set(c.personId, [...(everyCard.get(c.personId) ?? []), c])
   const lines: StoryLine[] = []
 
-  for (const f of families) {
+  /** Draws a family between the given cards, unless they sit further apart than `limit`. Returns the cards used. */
+  const draw = (f: StoryFamily, cardsOf: Map<string, StoryCard[]>, key: string, limit = Infinity) => {
     const segs: string[] = [], arrows: StoryLine['arrows'] = []
     const line = (...pts: [number, number][]) => { segs.push('M' + pts.map(p => p.join(' ')).join('L')) }
     const done = (dashed = false) => {
-      if (segs.length) lines.push({ key: f.key, d: segs.join(''), arrows, people: [...f.parents, ...f.kids], dashed })
+      if (segs.length) lines.push({ key, d: segs.join(''), arrows, people: [...f.parents, ...f.kids], dashed })
     }
     /** Reach a card from the side it is approached on. */
     const intoSide = (fromX: number, y: number, c: StoryCard) => {
@@ -240,7 +244,7 @@ export function storyLines(cards: StoryCard[], families: StoryFamily[]): StoryLi
     if (f.siblings) {
       const [a, b] = nearestPair(cardsOf.get(f.kids[0]), cardsOf.get(f.kids[1])) ?? []
       if (a && b) { line([a.x, a.y], [b.x, b.y]); done(true) }
-      continue
+      return null
     }
 
     // The trunk: a vertical line children hang from. `free` is the stretch of it
@@ -276,7 +280,7 @@ export function storyLines(cards: StoryCard[], families: StoryFamily[]): StoryLi
       }
     } else {
       const p = f.parents.flatMap(id => cardsOf.get(id) ?? [])[0]
-      if (!p) continue
+      if (!p) return null
       const kidCards = f.kids.flatMap(k => cardsOf.get(k) ?? [])
       const best = (cardsOf.get(p.personId) ?? [p]).reduce((m, c) =>
         near(kidCards, c) < near(kidCards, m) ? c : m)
@@ -287,6 +291,8 @@ export function storyLines(cards: StoryCard[], families: StoryFamily[]): StoryLi
     const kids = f.kids.map(k => (cardsOf.get(k) ?? []).filter(c => !used.has(c.id))
       .reduce<StoryCard | null>((m, c) => !m || dist(c, trunkX, trunkY) < dist(m, trunkX, trunkY) ? c : m, null))
       .filter(c => c !== null)
+    const reach = Math.max(0, ...kids.map(c => dist(c, trunkX, trunkY)), pair && !kids.length ? dist(pair[0], pair[1].x, pair[1].y) : 0)
+    if (reach > limit) return null
     const branch = (c: StoryCard) => { line([trunkX, trunkY], [trunkX, c.y]); intoSide(trunkX, c.y, c) }
 
     const below: StoryCard[] = [], above: StoryCard[] = []
@@ -327,6 +333,26 @@ export function storyLines(cards: StoryCard[], families: StoryFamily[]): StoryLi
       }
     }
     done()
+    return { used: new Set([...used, ...kids.map(c => c.id)]), reach }
+  }
+
+  for (const f of families) {
+    let last = draw(f, everyCard, f.key)
+    // Another copy needs its own card for a child and a parent; a parent with a
+    // single card can stand between two copies. A couple without children needs
+    // both. Cards much further apart than the first time are there for another family.
+    if (!last) continue
+    const taken = new Set(last.used), limit = last.reach * 1.5
+    for (let copy = 2; last; copy++) {
+      const spare = (id: string) => (everyCard.get(id) ?? []).filter(c => !taken.has(c.id))
+      if (f.kids.length ? !f.parents.some(p => spare(p).length) || !f.kids.some(k => spare(k).length)
+        : !f.parents.every(p => spare(p).length)) break
+      const left = new Map([...f.parents, ...f.kids].map(id => [id, spare(id)]))
+      for (const p of f.parents) if (everyCard.get(p)?.length === 1) left.set(p, everyCard.get(p)!)
+      if (f.parents.some(p => !left.get(p)!.length)) break
+      last = draw(f, left, `${f.key}#${copy}`, limit)
+      last?.used.forEach(id => taken.add(id))
+    }
   }
   return lines
 }
